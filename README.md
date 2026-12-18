@@ -46,7 +46,7 @@ A check constraint (`held ≤ on hand`) is a final guard against overselling.
 - Prices and totals are read from the database when an order is placed and saved on the deal. The browser can't send a price.
 - Quantities must be positive whole numbers. Shops can't order or swap with their own listings. Only the seller can accept, decline or mark pickup. Either shop in the deal can cancel before pickup.
 - RLS: anyone can browse areas, shops and active listings. Only signed-in users can see open stock requests. A deal is visible only to members of its buyer and seller shops. Users can see only their own membership.
-- Sign-in is Google only, through Supabase Auth. The app never handles passwords or the Google client secret. Profiles are private, and shop pickup contacts are visible only to deal partners while a deal is open.
+- Sign-in is through Supabase Auth: Google, or email and password. Passwords go straight to Supabase Auth and are never stored by StockLoop's tables or code; the Google client secret lives only in Supabase. Profiles are private, and shop pickup contacts are visible only to deal partners while a deal is open.
 - The app uses only the **publishable** key. No secret or `service_role` key appears in the code or the repo.
 
 ---
@@ -128,14 +128,14 @@ This app doesn't need those privileged variables in Vercel at all. If the integr
 
 Keep **Settings → Deployment Protection → Vercel Authentication** on until you're ready to go public.
 
-### Google sign-in
+### Sign-in options: Google, and email and password
 
-StockLoop signs people in with **Google through Supabase Auth**. You don't need Firebase. Supabase talks to Google for you; you only give it a Google OAuth client.
+StockLoop offers **Continue with Google** and **email and password** (with *Forgot password?*). Both go through Supabase Auth. You don't need the Firebase SDK. Supabase talks to Google for you; you only give it a Google OAuth client.
 
 **1. Google Cloud Console** ([console.cloud.google.com](https://console.cloud.google.com)). A Firebase project is also a Google Cloud project, so you can use that one or a new one.
 
 - **Google Auth Platform → Branding:** app name *StockLoop*, your support email, your developer contact email.
-- **Audience:** *External*. While it is in *Testing*, only the Google accounts you add under **Test users** can sign in. Click **Publish app** when you want anyone to sign up.
+- **Audience:** *External*, then **Publish app** so any Google account can sign up. (While an app is still in *Testing*, only accounts listed under *Test users* can sign in.)
 - **Data Access:** the default `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile` scopes are enough.
 - **Clients → Create client → Web application:**
   - *Authorized JavaScript origins:* `https://<your-app-domain>` (for example `https://restock-kappa.vercel.app`) and `http://localhost:5173`
@@ -145,10 +145,11 @@ StockLoop signs people in with **Google through Supabase Auth**. You don't need 
 **2. Supabase Dashboard → Authentication**
 
 - **Sign In / Providers → Google:** turn it on, paste the Client ID and Client secret, save.
-- **Sign In / Providers → Email:** turn it off, so Google is the only way in.
+- **Sign In / Providers → Email:** keep it on. *Confirm email* on means new email accounts must click a link before they can sign in. Optionally set the minimum password length to 8 to match the app.
+- **Emails:** Supabase's built-in email sender is rate-limited and meant for testing. For real users, set up custom SMTP under **Authentication → Emails → SMTP Settings**.
 - **URL Configuration:** *Site URL* = `https://<your-app-domain>`. Under *Redirect URLs* add `https://<your-app-domain>/**`, `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. For Vercel preview links, also add `https://*-<your-vercel-team-slug>.vercel.app/**`.
 
-**3. Sign up in the app.** Tap **Sign up → Continue with Google**. On the first sign-in, StockLoop asks for:
+**3. Sign up in the app.** Tap **Sign up**, then **Continue with Google** or enter an email and password. On the first sign-in, StockLoop asks for:
 
 | About you | Your shop |
 | --- | --- |
@@ -167,14 +168,14 @@ Then a confirmation tick box. `complete_signup` saves the profile, shop, pickup 
 
 ## 60-second demo
 
-You need two Google accounts (two shops). If your Google app is still in *Testing*, add both as test users.
+You need two accounts (two shops): any mix of Google and email sign-ups.
 
-0. **Seller:** sign up with the first Google account as a shop in **Narasaraopet**. Under **List Extra Stock**, list *Takeaway boxes*, category Packaging, **20** packs at **₹100**. Sign out.
-1. **Buyer:** sign up with the second Google account as another Narasaraopet shop. The header shows *Signed in as <your shop>*.
+0. **Seller:** sign up with the first account as a shop in **Narasaraopet**. Under **List Extra Stock**, list *Takeaway boxes*, category Packaging, **20** packs at **₹100**. Sign out.
+1. **Buyer:** sign up with the second account as another Narasaraopet shop. The header shows *Signed in as <your shop>*.
 2. **Find Stock** → Area **Narasaraopet** → open the seller's shop. Its *Takeaway boxes, 20 packs, ₹100 per pack* appears, and only its Narasaraopet stock.
 3. Tap **Order for Pickup**, enter **8**, then **Review order**. The total is **₹800**, with the pickup window shown. Tap **Place order**.
 4. **My Deals → Orders You Sent** shows ⏳ *Waiting for Seller · Next: <seller>*, with the seller's pickup address and phone.
-5. **Sign out**, then sign in with the seller's Google account. **My Deals → Orders to Your Shop** shows *Next: you*. Tap **Accept and hold stock**.
+5. **Sign out**, then sign in with the seller's account. **My Deals → Orders to Your Shop** shows *Next: you*. Tap **Accept and hold stock**.
 6. **Find Stock → Narasaraopet → <seller>** now shows **12 packs** available.
 7. **My Deals → Ready for Pickup** → **Mark picked up**. **Past Deals** shows *Completed sales* **₹800**. Stock is still 12 packs.
 
@@ -214,7 +215,7 @@ They cover:
 
 ### Browser check (optional)
 
-`npm run check:browser` signs up a new shop through Google sign-in and the sign-up form, then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
+`npm run check:browser` signs up one shop with Google and one with email and password (including a wrong-password check), fills in the sign-up form, then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
 
 ---
 

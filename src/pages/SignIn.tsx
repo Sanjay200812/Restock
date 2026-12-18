@@ -1,71 +1,155 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
-import { friendlyError } from '../lib/format';
+import { friendlyAuthError } from '../lib/format';
 import { useSession } from '../lib/session';
-import { ErrorNote, Loading } from '../components/ui';
+import { ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
+
+const MIN_PASSWORD = 8;
 
 /**
- * Sign in and sign up both use Google. Signing up is the same Google step,
- * followed by a short form about you and your shop (see SetupShop).
+ * Sign in or sign up with Google, or with email and password. Either way, a new
+ * account then fills in a short form about the person and their shop (SetupShop).
  */
 export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
   const { loading, session, shop } = useSession();
-  const [busy, setBusy] = useState(false);
-  // Supabase puts an error in the address bar if Google sign-in was cancelled or failed.
+  const signup = mode === 'signup';
+  const [busy, setBusy] = useState<'google' | 'email' | 'reset' | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [info, setInfo] = useState<string | null>(null);
+  // Supabase puts an error in the address bar if a Google sign-in or an email link failed.
   const [error, setError] = useState<string | null>(() => {
     const p = new URLSearchParams(window.location.search);
     const msg = p.get('error_description') || p.get('error');
-    return msg ? `Google sign-in did not finish: ${msg}` : null;
+    return msg ? `Sign-in did not finish: ${msg}` : null;
   });
 
   if (loading) return <Loading />;
   if (session) return <Navigate to={shop ? '/' : '/setup'} replace />;
 
+  // After Google or an email link, come back here; this page then sends you on.
+  const backHere = `${window.location.origin}/${signup ? 'signup' : 'signin'}`;
+
   async function continueWithGoogle() {
-    setBusy(true);
+    setBusy('google');
     setError(null);
+    setInfo(null);
     try {
       const { error } = await db().auth.signInWithOAuth({
         provider: 'google',
-        options: {
-          // Come back to this page; it then sends you on to Find Stock or to finish signing up.
-          redirectTo: `${window.location.origin}/${mode === 'signup' ? 'signup' : 'signin'}`,
-          queryParams: { prompt: 'select_account' },
-        },
+        options: { redirectTo: backHere, queryParams: { prompt: 'select_account' } },
       });
       if (error) throw error;
       // The browser is now on its way to Google.
     } catch (err) {
-      setError(friendlyError(err));
-      setBusy(false);
+      setError(friendlyAuthError(err));
+      setBusy(null);
     }
   }
 
-  const signup = mode === 'signup';
+  async function withEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    const addr = email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(addr)) return setError('Enter a valid email address.');
+    if (signup && password.length < MIN_PASSWORD) return setError(`Choose a password of at least ${MIN_PASSWORD} characters.`);
+    if (!password) return setError('Enter your password.');
+    setBusy('email');
+    try {
+      if (signup) {
+        const { data, error } = await db().auth.signUp({
+          email: addr,
+          password,
+          options: { emailRedirectTo: `${window.location.origin}/signin` },
+        });
+        if (error) throw error;
+        if (!data.session) {
+          // Email confirmation is on: Supabase sent a link.
+          setInfo(`We sent a confirmation link to ${addr}. Open it on this device to finish signing up.`);
+          setPassword('');
+        }
+        // With a session, the redirect above sends the new account to "Finish signing up".
+      } else {
+        const { error } = await db().auth.signInWithPassword({ email: addr, password });
+        if (error) throw error;
+      }
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function forgotPassword() {
+    setError(null);
+    setInfo(null);
+    const addr = email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(addr)) return setError('Type your email address above first, then tap "Forgot password?".');
+    setBusy('reset');
+    try {
+      const { error } = await db().auth.resetPasswordForEmail(addr, { redirectTo: `${window.location.origin}/reset-password` });
+      if (error) throw error;
+      setInfo(`If an account uses ${addr}, we sent it a link to choose a new password.`);
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section className="narrow" aria-labelledby="signin-title">
       <h1 id="signin-title">{signup ? 'Create your StockLoop account' : 'Sign in to StockLoop'}</h1>
       <div className="card auth-card">
-        {signup ? (
+        {signup && (
           <>
             <p>It takes two steps:</p>
             <ol className="steps-list">
-              <li>Continue with your Google account.</li>
+              <li>Continue with Google, or create a login with your email and a password.</li>
               <li>Tell us your name, mobile number and your shop's details: name, type of business, area and pickup address.</li>
             </ol>
           </>
-        ) : (
-          <p>Use the Google account you signed up with.</p>
         )}
         <ErrorNote>{error}</ErrorNote>
-        <button type="button" className="btn btn-google" onClick={() => void continueWithGoogle()} disabled={busy}>
+        <SuccessNote>{info}</SuccessNote>
+
+        <button type="button" className="btn btn-google" onClick={() => void continueWithGoogle()} disabled={busy !== null}>
           <GoogleMark />
-          {busy ? 'Opening Google…' : 'Continue with Google'}
+          {busy === 'google' ? 'Opening Google…' : 'Continue with Google'}
         </button>
-        <p className="muted small">
-          We only get your name, email and profile picture from Google. We never see your Google password.
+
+        <p className="divider" role="separator">
+          <span>or use your email</span>
         </p>
+
+        <form className="auth-form" onSubmit={withEmail} noValidate>
+          <Field label="Email" htmlFor="auth-email">
+            <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field label="Password" htmlFor="auth-password" hint={signup ? `At least ${MIN_PASSWORD} characters.` : undefined}>
+            <input
+              id="auth-password"
+              type="password"
+              autoComplete={signup ? 'new-password' : 'current-password'}
+              required
+              minLength={signup ? MIN_PASSWORD : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+          <div className="actions">
+            {!signup && (
+              <button type="button" className="link" onClick={() => void forgotPassword()} disabled={busy !== null}>
+                {busy === 'reset' ? 'Sending…' : 'Forgot password?'}
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={busy !== null}>
+              {busy === 'email' ? 'Please wait…' : signup ? 'Sign up with email' : 'Sign in with email'}
+            </button>
+          </div>
+        </form>
       </div>
       <p>
         {signup ? (

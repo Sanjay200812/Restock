@@ -150,3 +150,15 @@ export function gstinError(input: string): string | null {
   if (!v) return null;
   return GSTIN.test(v) ? null : 'GSTIN should be 15 characters, like 37ABCDE1234F1Z5. Leave it empty if you do not have one.';
 }
+
+/** Plain-English messages for Supabase Auth errors (sign in, sign up, password reset). */
+export function friendlyAuthError(err: unknown): string {
+  const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+  if (/Invalid login credentials/i.test(msg)) return 'Email or password is wrong. If you signed up with Google, use "Continue with Google".';
+  if (/Email not confirmed/i.test(msg)) return 'Please confirm your email first: open the link we sent you.';
+  if (/already registered|already been registered|User already exists/i.test(msg)) return 'An account with this email already exists. Sign in instead.';
+  if (/provider is not enabled|Unsupported provider/i.test(msg)) return 'This sign-in option is not switched on yet. Try another option.';
+  if (/rate limit|too many/i.test(msg)) return 'Too many attempts. Please wait a minute and try again.';
+  if (/Password should be|weak password/i.test(msg)) return msg;
+  return friendlyError(err);
+}

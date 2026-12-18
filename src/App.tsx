@@ -10,6 +10,7 @@ import AskForStock from './pages/AskForStock';
 import MyDeals from './pages/MyDeals';
 import SignIn from './pages/SignIn';
 import SetupShop from './pages/SetupShop';
+import ResetPassword from './pages/ResetPassword';
 
 export default function App() {
   if (!isConfigured) return <NotConfigured />;
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="/signin" element={<SignIn mode="signin" />} />
           <Route path="/signup" element={<SignIn mode="signup" />} />
           <Route path="/setup" element={<SetupShop />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
         </Routes>
       </main>

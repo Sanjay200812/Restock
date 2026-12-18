@@ -2,7 +2,9 @@
 //
 // Serves the two Supabase endpoints the app uses, on one port, so the real
 // frontend can be driven in a browser against a throwaway local PostgreSQL:
-//   /auth/v1/*  → a tiny stand-in for "Continue with Google": /authorize shows
+//   /auth/v1/*  → a tiny auth stand-in: email sign-up / sign-in (accounts are
+//                 auto-confirmed, passwords kept hashed in memory only), and
+//                 "Continue with Google": /authorize shows
 //                 a local test page (instead of Google) where the test types an
 //                 email and name, then redirects back with a one-time PKCE code
 //                 that /token exchanges for an HS256 JWT session.
@@ -25,6 +27,8 @@ if (!JWT_SECRET || !DATABASE_URL) throw new Error('JWT_SECRET and DATABASE_URL a
 // One-time sign-in codes and the names typed on the test page (memory only).
 const codes = new Map(); // code -> { userId, challenge }
 const names = new Map(); // userId -> full name
+const passwords = new Map(); // userId -> salted sha256 (this run only)
+const hashPw = (id, pw) => createHash('sha256').update(`${id}:${pw}`).digest('hex');
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
 const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
@@ -133,10 +137,23 @@ async function handleAuth(req, res, url) {
     return res.end();
   }
   const body = raw ? JSON.parse(raw) : {};
+  if (url.pathname === '/auth/v1/signup' && req.method === 'POST') {
+    const email = String(body.email ?? '').trim().toLowerCase();
+    if (!email || String(body.password ?? '').length < 6) return send(res, 422, { code: 'weak_password', msg: 'Password should be at least 6 characters.' });
+    const { rows: [exists] } = await pool.query('select id from auth.users where email = $1', [email]);
+    if (exists) return send(res, 422, { code: 'user_already_exists', msg: 'User already registered' });
+    const { rows: [row] } = await pool.query('insert into auth.users (id, email) values ($1, $2) returning id, email', [randomUUID(), email]);
+    passwords.set(row.id, hashPw(row.id, body.password));
+    return send(res, 200, session(row)); // auto-confirmed locally
+  }
   if (url.pathname === '/auth/v1/token') {
     const grant = url.searchParams.get('grant_type');
     let row;
-    if (grant === 'pkce') {
+    if (grant === 'password') {
+      const { rows: [u] } = await pool.query('select id, email from auth.users where email = lower($1)', [String(body.email ?? '').trim()]);
+      if (u && passwords.get(u.id) === hashPw(u.id, body.password)) row = u;
+      else return send(res, 400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials', code: 'invalid_credentials' });
+    } else if (grant === 'pkce') {
       const entry = codes.get(body.auth_code);
       codes.delete(body.auth_code); // one-time
       const proof = createHash('sha256').update(String(body.code_verifier ?? '')).digest('base64url');

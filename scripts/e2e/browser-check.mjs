@@ -144,6 +144,41 @@ async function flow(browser, label, contextOptions, app) {
   expect(true, 'sign-up finishes and the header shows the new shop');
   await signOut(page);
 
+  // 0b. Another shop signs up with email and password instead of Google.
+  const emailUser = `email-${label}@example.com`;
+  const pw = 'local-test-' + label; // throwaway, local stand-in only
+  await page.getByRole('banner').getByRole('link', { name: 'Sign up' }).click();
+  await page.getByLabel('Email').fill(emailUser);
+  await page.getByLabel('Password').fill('short');
+  await page.getByRole('button', { name: 'Sign up with email' }).click();
+  expect(await page.getByText('at least 8 characters', { exact: false }).first().isVisible(), 'email sign-up rejects a short password');
+  await page.getByLabel('Password').fill(pw);
+  await page.getByRole('button', { name: 'Sign up with email' }).click();
+  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
+  await page.getByLabel('Full name').fill('Ravi Kumar');
+  await page.getByLabel('Mobile number').fill('9988776655');
+  await page.getByLabel('Shop name').fill(`Ravi Traders ${label}`);
+  await page.getByLabel('Type of business').selectOption({ label: 'Other' });
+  await page.getByLabel('Area', { exact: true }).selectOption({ label: 'Chilakaluripet' });
+  await page.getByLabel('Pickup address').fill('Shop 3, Bus Stand Road, Chilakaluripet');
+  await page.getByLabel(/I run or work at this shop/).check();
+  await page.getByRole('button', { name: 'Create my shop account' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  expect(true, 'email sign-up leads to the same details form and creates the shop');
+  await signOut(page);
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+  await page.getByLabel('Email').fill(emailUser);
+  await page.getByLabel('Password').fill('wrong-password');
+  await page.getByRole('button', { name: 'Sign in with email' }).click();
+  await page.getByText('Email or password is wrong').waitFor();
+  expect(true, 'a wrong password is refused with a clear message');
+  await page.getByLabel('Password').fill(pw);
+  await page.getByRole('button', { name: 'Sign in with email' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  expect(true, 'signing back in with email and password works');
+  await shot('0c-email-signed-in');
+  await signOut(page);
+
   // 1. Buyer: Mothadaka Cafe signs in with Google
   await signIn(page, CAFE);
   expect((await page.getByTestId('signed-in-shop').innerText()).includes('Mothadaka Cafe'), 'header shows "Signed in as Mothadaka Cafe"');
