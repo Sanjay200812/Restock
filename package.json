@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:db": "vitest run tests/db",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "check:browser": "node scripts/e2e/browser-check.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

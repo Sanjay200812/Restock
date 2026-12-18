@@ -170,6 +170,9 @@ input, select, textarea {
   .item-actions .btn { flex: 1 1 140px; }
   .actions .btn { flex: 1 1 auto; }
   .brand-tag { font-size: 0.8rem; }
+  /* Menus wrap into a 2×2 grid so every label stays visible. */
+  .nav, .tabs { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }
+  .nav a, .tab { white-space: normal; text-align: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

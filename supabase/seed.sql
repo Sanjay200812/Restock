@@ -2,20 +2,7 @@
 -- Safe to run more than once. Do not run this on a project with real shops
 -- unless you want these demo shops to appear in the catalogue.
 
-insert into public.areas (id, name) values
-  ('a0000000-0000-4000-8000-000000000001', 'Narasaraopet'),
-  ('a0000000-0000-4000-8000-000000000002', 'Guntur'),
-  ('a0000000-0000-4000-8000-000000000003', 'Chilakaluripet')
-on conflict (id) do nothing;
-
-insert into public.categories (slug, label, sort_order) values
-  ('packaging', 'Packaging', 1),
-  ('disposables', 'Cups, plates & cutlery', 2),
-  ('ingredients', 'Ingredients', 3),
-  ('cleaning', 'Cleaning supplies', 4),
-  ('stationery', 'Stationery & labels', 5),
-  ('other', 'Other', 99)
-on conflict (slug) do nothing;
+-- Areas and categories come from migration 20261218000400_restock_reference_data.sql.
 
 insert into public.shops (id, name, area_id) values
   ('5a000000-0000-4000-8000-000000000001', 'Mothadaka Cafe',        'a0000000-0000-4000-8000-000000000001'),

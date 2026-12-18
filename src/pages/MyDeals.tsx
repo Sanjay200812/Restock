@@ -100,7 +100,7 @@ export default function MyDeals({ shop }: { shop: Shop }) {
                     <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} />
                   ))}
                 </ul>
-                <h2>Other past deals</h2>
+                {list.length > groups.completedSales.length && <h2>Other past deals</h2>}
               </>
             )}
             <ul className="item-list">
