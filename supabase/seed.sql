@@ -1,4 +1,4 @@
--- Restock demo/test seed data. FICTIONAL shops only. Not part of the migrations.
+-- StockLoop demo/test seed data. FICTIONAL shops only. Not part of the migrations.
 -- Safe to run more than once. Do not run this on a project with real shops
 -- unless you want these demo shops to appear in the catalogue.
 

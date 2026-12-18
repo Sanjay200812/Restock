@@ -120,7 +120,7 @@ export function formatDateTime(iso: string): string {
 /** Turn a database / network error into something a shop owner can read. */
 export function friendlyError(err: unknown): string {
   const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
-  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach Restock. Check your internet connection and try again.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach StockLoop. Check your internet connection and try again.';
   if (/JWT|not authenticated|Please sign in/i.test(msg)) return 'Please sign in again.';
   if (/invalid input syntax for type integer/i.test(msg)) return 'Enter a whole number.';
   if (/permission denied/i.test(msg)) return 'You do not have permission to do that.';

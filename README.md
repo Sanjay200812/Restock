@@ -1,10 +1,12 @@
-# Restock
+# StockLoop
 
 **Buy, sell or swap extra stock with nearby shops.**
 
-One shop has stock it can't sell; another shop nearby needs it today. On Restock, the buyer picks an area, opens a nearby shop, orders an exact quantity, and collects it once the seller confirms. Payment happens offline at pickup. Restock never takes money.
+One shop has stock it can't sell; another shop nearby needs it today. On StockLoop, the buyer picks an area, opens a nearby shop, orders an exact quantity, and collects it once the seller confirms. Payment happens offline at pickup. StockLoop never takes money.
 
 Built with React, TypeScript, Vite and Supabase (PostgreSQL, Auth and Row Level Security).
+
+> **Name note:** the app was renamed from *Restock* to **StockLoop**. Some internal names still say "restock" and work as they are: the migration file names, the npm package name, the Supabase project and the Vercel project and its `restock-*.vercel.app` URL. The GitHub repository can be renamed in its GitHub settings, and GitHub redirects the old URL.
 
 ---
 
@@ -14,7 +16,7 @@ Built with React, TypeScript, Vite and Supabase (PostgreSQL, Auth and Row Level 
 | --- | --- |
 | **Find Stock** (start screen) | Choose an area, then a shop with listings there, then see only that shop's stock in that area. Search and filter by category. **Order for Pickup** asks for a quantity, then shows a review (total, seller, pickup window) before you place the order. **Offer Swap** offers some of your own listed stock instead of paying. |
 | **List Extra Stock** | List an item (name, category, condition, area, quantity, unit, price, pickup window, notes). Edit or remove your own listings only. You can't cut stock below what is already held for pickup. |
-| **Ask for Stock** | Post a shortage (item, category, area, quantity, unit, needed-by). Restock shows listings from other shops with the same item name (ignoring case and extra spaces), category, unit and area, and enough available stock. Pickup windows are shown for you to read. Restock does **not** check them against your needed-by time. Posting a request does not place an order. |
+| **Ask for Stock** | Post a shortage (item, category, area, quantity, unit, needed-by). StockLoop shows listings from other shops with the same item name (ignoring case and extra spaces), category, unit and area, and enough available stock. Pickup windows are shown for you to read. StockLoop does **not** check them against your needed-by time. Posting a request does not place an order. |
 | **My Deals** | Four tabs: **Orders to Your Shop**, **Orders You Sent**, **Ready for Pickup** and **Past Deals**. Each deal shows its status (⏳ Waiting for Seller → 📦 Held for Pickup → ✔ Picked Up, or ✖ Cancelled) and who needs to act next. Completed sales (picked-up orders you sold) are shown apart from pending orders and swaps. |
 
 The header always shows which shop is signed in. Each login belongs to exactly one shop, so there is no shop switcher.
@@ -55,7 +57,7 @@ Requires **Node.js 22 LTS** (22.22+) or **24 LTS**.
 
 ### 1. Create a new Supabase project
 
-Create a fresh project at [supabase.com](https://supabase.com) for Restock. Don't reuse an existing project.
+Create a fresh project at [supabase.com](https://supabase.com) for StockLoop. Don't reuse an existing project.
 
 ### 2. Apply the migrations
 
@@ -128,11 +130,11 @@ Keep **Settings → Deployment Protection → Vercel Authentication** on until y
 
 ### Google sign-in
 
-Restock signs people in with **Google through Supabase Auth**. You don't need Firebase. Supabase talks to Google for you; you only give it a Google OAuth client.
+StockLoop signs people in with **Google through Supabase Auth**. You don't need Firebase. Supabase talks to Google for you; you only give it a Google OAuth client.
 
 **1. Google Cloud Console** ([console.cloud.google.com](https://console.cloud.google.com)). A Firebase project is also a Google Cloud project, so you can use that one or a new one.
 
-- **Google Auth Platform → Branding:** app name *Restock*, your support email, your developer contact email.
+- **Google Auth Platform → Branding:** app name *StockLoop*, your support email, your developer contact email.
 - **Audience:** *External*. While it is in *Testing*, only the Google accounts you add under **Test users** can sign in. Click **Publish app** when you want anyone to sign up.
 - **Data Access:** the default `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile` scopes are enough.
 - **Clients → Create client → Web application:**
@@ -146,7 +148,7 @@ Restock signs people in with **Google through Supabase Auth**. You don't need Fi
 - **Sign In / Providers → Email:** turn it off, so Google is the only way in.
 - **URL Configuration:** *Site URL* = `https://<your-app-domain>`. Under *Redirect URLs* add `https://<your-app-domain>/**`, `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. For Vercel preview links, also add `https://*-<your-vercel-team-slug>.vercel.app/**`.
 
-**3. Sign up in the app.** Tap **Sign up → Continue with Google**. On the first sign-in, Restock asks for:
+**3. Sign up in the app.** Tap **Sign up → Continue with Google**. On the first sign-in, StockLoop asks for:
 
 | About you | Your shop |
 | --- | --- |

@@ -45,7 +45,7 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
   const signup = mode === 'signup';
   return (
     <section className="narrow" aria-labelledby="signin-title">
-      <h1 id="signin-title">{signup ? 'Create your Restock account' : 'Sign in to Restock'}</h1>
+      <h1 id="signin-title">{signup ? 'Create your StockLoop account' : 'Sign in to StockLoop'}</h1>
       <div className="card auth-card">
         {signup ? (
           <>
@@ -74,7 +74,7 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
           </>
         ) : (
           <>
-            New to Restock? <Link to="/signup">Sign up</Link>
+            New to StockLoop? <Link to="/signup">Sign up</Link>
           </>
         )}
       </p>

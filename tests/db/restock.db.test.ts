@@ -11,7 +11,7 @@ if (!TEST_DATABASE_URL) {
   console.warn('[restock] TEST_DATABASE_URL is not set: database rule tests are SKIPPED.');
 }
 
-run('Restock database rules', () => {
+run('StockLoop database rules', () => {
   let db: TestDb;
   let cafe: Session;
   let packaging: Session;

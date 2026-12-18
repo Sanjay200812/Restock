@@ -19,6 +19,6 @@ export const supabase: SupabaseClient | null = isConfigured
   : null;
 
 export function db(): SupabaseClient {
-  if (!supabase) throw new Error('Restock is not connected to Supabase yet.');
+  if (!supabase) throw new Error('StockLoop is not connected to Supabase yet.');
   return supabase;
 }

@@ -93,7 +93,7 @@ async function google(page, email, name = '') {
 
 async function signIn(page, email) {
   await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
-  await page.getByRole('heading', { name: 'Sign in to Restock' }).waitFor();
+  await page.getByRole('heading', { name: 'Sign in to StockLoop' }).waitFor();
   await google(page, email);
   await page.getByTestId('signed-in-shop').getByText('Signed in as').waitFor();
 }
@@ -122,7 +122,7 @@ async function flow(browser, label, contextOptions, app) {
 
   // 0. A new shop signs up with Google and fills in its details.
   await page.getByRole('link', { name: 'Get started' }).click();
-  await page.getByRole('heading', { name: 'Create your Restock account' }).waitFor();
+  await page.getByRole('heading', { name: 'Create your StockLoop account' }).waitFor();
   await shot('0a-signup');
   await google(page, `new-${label}@example.com`, 'Lakshmi Devi');
   await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();

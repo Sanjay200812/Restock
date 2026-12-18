@@ -31,7 +31,7 @@ export default function App() {
           <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
         </Routes>
       </main>
-      <footer className="container footer">Restock · Payment happens offline at pickup. Restock never takes money.</footer>
+      <footer className="container footer">StockLoop · Payment happens offline at pickup. StockLoop never takes money.</footer>
     </>
   );
 }
@@ -42,7 +42,7 @@ function Header() {
     <header className="site-header">
       <div className="container header-inner">
         <Link to="/" className="brand">
-          <span className="brand-name">Restock</span>
+          <span className="brand-name">StockLoop</span>
           <span className="brand-tag">Buy, sell or swap extra stock with nearby shops.</span>
         </Link>
         <div className="account" aria-live="polite">
@@ -110,7 +110,7 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
 function NotConfigured() {
   return (
     <main className="container narrow">
-      <h1>Restock is not connected yet</h1>
+      <h1>StockLoop is not connected yet</h1>
       <p>
         Create a file named <code>.env.local</code> in the project folder (copy <code>.env.example</code>) and set{' '}
         <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> from your Supabase project's API settings. Then
