@@ -107,6 +107,23 @@ npm install
 npm run dev        # http://127.0.0.1:5173
 ```
 
+### Hosting on Vercel (private preview)
+
+`vercel.json` sets the Vite build and sends every page path to `index.html`, so links like `/deals` work after a refresh.
+
+The build reads the Supabase URL and publishable key from the first name it finds:
+
+| Value | Names tried, in order |
+| --- | --- |
+| URL | `VITE_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL` |
+| Publishable key | `VITE_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_PUBLISHABLE_KEY` |
+
+So the Supabase ↔ Vercel integration works as is. Or set the two `VITE_` names yourself in **Vercel → Project → Settings → Environment Variables**. The build stops if the key isn't an `sb_publishable_...` key, and it never reads the secret, `service_role`, JWT or Postgres variables.
+
+This app doesn't need those privileged variables in Vercel at all. If the integration added them (`SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWT_SECRET`, `POSTGRES_*`), you can delete them there.
+
+Keep **Settings → Deployment Protection → Vercel Authentication** on until you're ready to go public.
+
 ### Two demo logins (no passwords in git)
 
 1. In **Authentication → Users → Add user → Create new user**, create two users, for example `cafe-demo@example.com` and `packaging-demo@example.com`. Choose your own passwords and tick *Auto Confirm User*. The passwords stay in Supabase and in your password manager only.
