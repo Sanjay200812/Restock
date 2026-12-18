@@ -279,3 +279,12 @@ With Firebase set up, *Continue with Google* and the *Mobile number* tab sign in
 6. Google's account chooser shows "to continue to *&lt;authDomain&gt;*". To show your own site, set the OAuth consent screen app name to StockLoop (Google Cloud console → APIs & Services → OAuth consent screen) and, optionally, serve Firebase's sign-in helper from your domain (Firebase docs: "Best practices for using signInWithRedirect", option 3) and set `VITE_FIREBASE_AUTH_DOMAIN=stock-loop.vercel.app`.
 7. Redeploy on Vercel.
 
+
+
+## Order emails and pickup code
+
+- When a shop places an order or swap, the buyer gets "Your order is placed – waiting for the seller" and the seller gets "New order".
+- When the seller accepts, the buyer gets the seller's mobile number, pickup address and a **4-digit pickup code**. The code is also shown on the buyer's My Deals page.
+- At pickup the seller types the buyer's code in My Deals to mark it collected. A wrong code is refused.
+- Declines, cancellations and completed pickups are emailed too. Each email is sent once (`deal_emails`).
+- Emails are sent by `api/deal-email.ts` with Resend. Set `RESEND_API_KEY` (server only) in Vercel. Without a verified domain in Resend, mail goes only to your own Resend account address; add a domain in Resend and set `EMAIL_FROM` to email every shop. Test-store addresses (`@example.com`) are skipped.

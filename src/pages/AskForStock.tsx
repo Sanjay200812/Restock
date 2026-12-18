@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { askStockAssistant } from '../lib/stockAssistant';
+import { SparkIcon } from '../components/Icons';
 import { Link } from 'react-router-dom';
 import { closeRequest, createRequest, getAreas, getCategories, getMatches, getMyRequests, getOtherOpenRequests, getShops } from '../lib/api';
 import { formatDateTime, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
@@ -217,9 +219,72 @@ function RequestForm({
     }
   }
 
+  // AI quick fill: "I need 10 kg sona masoori rice" fills item, quantity and unit,
+  // and says if a nearby shop already lists it.
+  const [aiText, setAiText] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
+  const aiAbort = useRef<AbortController | null>(null);
+  async function fillWithAi() {
+    const q = aiText.trim();
+    if (!q || aiBusy) return;
+    aiAbort.current?.abort();
+    const ctl = new AbortController();
+    aiAbort.current = ctl;
+    setAiBusy(true);
+    setAiNote(null);
+    try {
+      const { intent, rows } = await askStockAssistant(q, areaId, ctl.signal);
+      if (!intent.query) {
+        setAiNote({ kind: 'error', text: 'Say the item and how much, like “10 kg sona masoori rice”.' });
+        return;
+      }
+      setItemName(intent.query.replace(/\b\w/g, (c) => c.toUpperCase()));
+      if (intent.quantity) setQuantity(String(intent.quantity));
+      if (intent.unit) setUnit(intent.unit);
+      const areaName = areas.find((a) => a.id === areaId)?.name ?? 'your area';
+      setAiNote({
+        kind: 'ok',
+        text: rows.length
+          ? `Filled in. ${rows.length} shop${rows.length > 1 ? 's' : ''} in ${areaName} already list${rows.length > 1 ? '' : 's'} “${intent.query}”. Check Find Stock before posting.`
+          : 'Filled in. Choose a category and when you need it, then post.',
+      });
+    } catch (e) {
+      if (!ctl.signal.aborted) setAiNote({ kind: 'error', text: e instanceof Error ? e.message : 'Please try again.' });
+    } finally {
+      if (!ctl.signal.aborted) setAiBusy(false);
+    }
+  }
+
   return (
     <form className="card form-grid" onSubmit={submit} noValidate aria-labelledby="ask-form-title">
       <h2 id="ask-form-title" className="span-all">Post what you need</h2>
+      <div className="ai-fill span-all">
+        <label htmlFor="ai-fill-input">
+          <SparkIcon size={18} /> Describe it in your words (English or Telugu)
+        </label>
+        <div className="ai-fill-row">
+          <input
+            id="ai-fill-input"
+            value={aiText}
+            maxLength={300}
+            onChange={(e) => setAiText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void fillWithAi();
+              }
+            }}
+            placeholder="e.g. I need 10 kg sona masoori rice"
+            autoComplete="off"
+          />
+          <button type="button" className="btn btn-secondary" disabled={aiBusy || !aiText.trim()} onClick={() => void fillWithAi()}>
+            <SparkIcon size={18} />
+            {aiBusy ? 'Reading…' : 'Fill with AI'}
+          </button>
+        </div>
+        <div aria-live="polite">{aiNote && <p className={aiNote.kind === 'error' ? 'note note-error' : 'note'}>{aiNote.text}</p>}</div>
+      </div>
       <Field label="Item" htmlFor="r-item" error={show('itemName')}>
         <input id="r-item" value={itemName} onChange={(e) => setItemName(e.target.value)} maxLength={120} placeholder="e.g. Takeaway boxes" />
       </Field>

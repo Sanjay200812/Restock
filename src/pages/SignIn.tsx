@@ -9,6 +9,7 @@ import { useSession } from '../lib/session';
 import { EMAIL_RE } from '../components/AccountForm';
 import { GoogleButton } from '../components/GoogleButton';
 import { ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
+import { PasswordInput } from '../components/PasswordInput';
 
 type Tab = 'email' | 'mobile';
 
@@ -195,7 +196,7 @@ export default function SignIn() {
               <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <Field label="Password" htmlFor="auth-password">
-              <input id="auth-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+              <PasswordInput id="auth-password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
             <div className="actions">
               <Link to="/forgot-password" state={{ email: email.trim() }}>Forgot password?</Link>

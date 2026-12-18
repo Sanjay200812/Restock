@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { dealAction, getContacts, getMyDeals, type DealAction } from '../lib/api';
+import { dealAction, getContacts, getMyDeals, getPickupCode, markPickedUp, type DealAction } from '../lib/api';
 import { groupDeals } from '../lib/deals';
 import { cancelReasonLabel, formatDateTime, formatMobile, formatRupees, friendlyError, nextStep, plural, roleIn } from '../lib/format';
 import type { Deal, Shop, ShopContact } from '../lib/types';
@@ -8,6 +8,7 @@ import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Loading, StatusBadge, StatusSteps, SuccessNote } from '../components/ui';
 
 type Tab = 'incoming' | 'outgoing' | 'ready' | 'past';
+type Action = DealAction;
 
 const tabLabels: Record<Tab, string> = {
   incoming: 'Orders to Your Shop',
@@ -36,13 +37,14 @@ export default function MyDeals({ shop }: { shop: Shop }) {
   const groups = groupDeals(deals.data ?? [], shop.id);
   const tabs: Tab[] = ['incoming', 'outgoing', 'ready', 'past'];
 
-  async function act(d: Deal, action: DealAction, confirmText: string | null, doneText: string) {
+  async function act(d: Deal, action: Action, confirmText: string | null, doneText: string, code = '') {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusyId(d.id);
     setError(null);
     setMessage(null);
     try {
-      await dealAction(action, d.id);
+      if (action === 'mark_picked_up') await markPickedUp(d.id, code);
+      else await dealAction(action, d.id);
       setMessage(doneText);
     } catch (e) {
       setError(friendlyError(e));
@@ -158,7 +160,7 @@ function DealCard({
   myShopId: string;
   busy: boolean;
   contacts: Record<string, ShopContact>;
-  act: (d: Deal, action: DealAction, confirmText: string | null, doneText: string) => Promise<void>;
+  act: (d: Deal, action: Action, confirmText: string | null, doneText: string, code?: string) => Promise<void>;
 }) {
   const role = roleIn(d, myShopId);
   const buyer = d.buyer?.name ?? 'Buyer';
@@ -242,6 +244,7 @@ function DealCard({
         <strong>{step.actor === 'you' ? 'Next: you. ' : step.actor === 'other' ? `Next: ${other}. ` : ''}</strong>
         {step.text}
       </p>
+      {d.status === 'held' && role === 'buyer' && <BuyerPickupCode dealId={d.id} />}
       <div className="actions">
         {d.status === 'pending' && role === 'seller' && (
           <>
@@ -264,21 +267,18 @@ function DealCard({
           </>
         )}
         {d.status === 'held' && role === 'seller' && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() =>
+          <PickupCodeForm
+            busy={busy}
+            onSubmit={(code) =>
               act(
                 d,
                 'mark_picked_up',
                 `Confirm ${buyer} has collected ${what}${d.kind === 'order' ? ` and paid ${formatRupees(d.total_price)}` : ''}?`,
                 'Marked as picked up.',
+                code,
               )
             }
-          >
-            Mark picked up
-          </button>
+          />
         )}
         {(d.status === 'pending' || d.status === 'held') && !(d.status === 'pending' && role === 'seller') && (
           <button
@@ -299,5 +299,49 @@ function DealCard({
         )}
       </div>
     </li>
+  );
+}
+
+/** The buyer's 4-digit code, shown on a held deal. The seller enters it at pickup. */
+function BuyerPickupCode({ dealId }: { dealId: string }) {
+  const code = useAsync(() => getPickupCode(dealId), [dealId]);
+  if (code.loading || !code.data) return null;
+  return (
+    <div className="pickup-code" data-testid="pickup-code">
+      <span>Pickup code</span>
+      <strong>{code.data}</strong>
+      <small>Tell this code to the seller when you collect. It is also in your order email.</small>
+    </div>
+  );
+}
+
+function PickupCodeForm({ busy, onSubmit }: { busy: boolean; onSubmit: (code: string) => void }) {
+  const [code, setCode] = useState('');
+  const ok = /^[0-9]{4}$/.test(code);
+  return (
+    <form
+      className="pickup-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ok) onSubmit(code);
+      }}
+    >
+      <label htmlFor="pickup-code-input">Buyer's pickup code</label>
+      <div className="pickup-form-row">
+        <input
+          id="pickup-code-input"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{4}"
+          maxLength={4}
+          placeholder="4 digits"
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        />
+        <button type="submit" className="btn btn-primary" disabled={busy || !ok}>
+          Mark picked up
+        </button>
+      </div>
+    </form>
   );
 }

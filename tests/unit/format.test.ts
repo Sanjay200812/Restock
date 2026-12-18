@@ -66,7 +66,8 @@ describe('nextStep: who acts next', () => {
   it('held: buyer collects and pays, seller marks pickup', () => {
     expect(nextStep(deal('held'), 'buyer').text).toMatch(/pay at pickup/);
     expect(nextStep(deal('held', 'swap'), 'buyer').text).toMatch(/swap items/);
-    expect(nextStep(deal('held'), 'seller').text).toMatch(/mark it as picked up/);
+    expect(nextStep(deal('held'), 'seller').text).toMatch(/4-digit pickup code/);
+    expect(nextStep(deal('held'), 'buyer').text).toMatch(/pickup code/);
   });
   it('finished deals need nobody', () => {
     expect(nextStep(deal('picked_up'), 'seller').actor).toBe('nobody');

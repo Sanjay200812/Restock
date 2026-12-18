@@ -217,8 +217,34 @@ export async function getContacts(shopIds: string[]): Promise<Record<string, Sho
   return Object.fromEntries(rows.map((r) => [r.shop_id, r]));
 }
 
+export type DealEvent = 'placed' | 'accepted' | 'declined' | 'cancelled' | 'picked_up';
+
+/**
+ * Asks the server to email the buyer and seller about a deal. Fire and forget:
+ * an email that cannot be sent never blocks or undoes the deal itself.
+ */
+export function notifyDeal(dealId: string, event: DealEvent): void {
+  void (async () => {
+    try {
+      const { data } = await db().auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return;
+      await fetch('/api/deal-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ dealId, event }),
+        keepalive: true,
+      });
+    } catch {
+      /* email is a courtesy; the deal is already saved */
+    }
+  })();
+}
+
 export async function placeOrder(listingId: string, quantity: number, note: string): Promise<string> {
-  return unwrap(await db().rpc('place_order', { p_listing_id: listingId, p_quantity: quantity, p_note: note || null }));
+  const id: string = unwrap(await db().rpc('place_order', { p_listing_id: listingId, p_quantity: quantity, p_note: note || null }));
+  notifyDeal(id, 'placed');
+  return id;
 }
 
 export async function offerSwap(
@@ -228,7 +254,7 @@ export async function offerSwap(
   offeredQuantity: number,
   note: string,
 ): Promise<string> {
-  return unwrap(
+  const id: string = unwrap(
     await db().rpc('offer_swap', {
       p_listing_id: listingId,
       p_quantity: quantity,
@@ -237,6 +263,8 @@ export async function offerSwap(
       p_note: note || null,
     }),
   );
+  notifyDeal(id, 'placed');
+  return id;
 }
 
 const dealSelect =
@@ -249,8 +277,26 @@ export async function getMyDeals(): Promise<Deal[]> {
 
 export type DealAction = 'accept_deal' | 'decline_deal' | 'cancel_deal' | 'mark_picked_up';
 
-export async function dealAction(action: DealAction, dealId: string): Promise<void> {
+const EVENT_FOR: Record<Exclude<DealAction, 'mark_picked_up'>, DealEvent> = {
+  accept_deal: 'accepted',
+  decline_deal: 'declined',
+  cancel_deal: 'cancelled',
+};
+
+export async function dealAction(action: Exclude<DealAction, 'mark_picked_up'>, dealId: string): Promise<void> {
   unwrap(await db().rpc(action, { p_deal_id: dealId }));
+  notifyDeal(dealId, EVENT_FOR[action]);
+}
+
+/** Seller finishes a held deal with the buyer's 4-digit pickup code. */
+export async function markPickedUp(dealId: string, code: string): Promise<void> {
+  unwrap(await db().rpc('mark_picked_up', { p_deal_id: dealId, p_code: code.trim() || null }));
+  notifyDeal(dealId, 'picked_up');
+}
+
+/** The buyer's pickup code for a held deal (null for the seller or other states). */
+export async function getPickupCode(dealId: string): Promise<string | null> {
+  return unwrap(await db().rpc('get_pickup_code', { p_deal_id: dealId })) as string | null;
 }
 
 export async function getMyRequests(shopId: string): Promise<StockRequest[]> {

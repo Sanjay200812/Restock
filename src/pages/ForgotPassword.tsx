@@ -6,6 +6,7 @@ import { formatMobile, friendlyAuthError, normalizeMobile } from '../lib/format'
 import { useSession } from '../lib/session';
 import { EMAIL_RE, MIN_PASSWORD } from '../components/AccountForm';
 import { ErrorNote, Field, SuccessNote } from '../components/ui';
+import { PasswordInput } from '../components/PasswordInput';
 
 type Way = 'old' | 'email' | 'mobile';
 
@@ -138,13 +139,13 @@ export default function ForgotPassword() {
               <input id="fp-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <Field label="Old password" htmlFor="fp-old">
-              <input id="fp-old" type="password" autoComplete="current-password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} />
+              <PasswordInput id="fp-old" autoComplete="current-password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} />
             </Field>
             <Field label="New password" htmlFor="fp-new" hint={`At least ${MIN_PASSWORD} characters.`}>
-              <input id="fp-new" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+              <PasswordInput id="fp-new" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
             </Field>
             <Field label="Type the new password again" htmlFor="fp-confirm">
-              <input id="fp-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              <PasswordInput id="fp-confirm" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </Field>
             <div className="actions">
               <span />

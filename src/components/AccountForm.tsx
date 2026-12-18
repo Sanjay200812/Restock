@@ -4,6 +4,7 @@ import { formatMobile, gstinError, normalizeMobile } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { BUSINESS_TYPES } from '../lib/types';
 import { ErrorNote, Field, Loading } from './ui';
+import { PasswordInput } from './PasswordInput';
 
 export const MIN_PASSWORD = 8;
 
@@ -136,10 +137,10 @@ export function AccountForm({
         {askPassword && (
           <>
             <Field label="Password" htmlFor="su-password" hint={`At least ${MIN_PASSWORD} characters.`} error={errors.password}>
-              <input id="su-password" type="password" autoComplete="new-password" value={v.password} onChange={(e) => set('password', e.target.value)} {...described('password')} />
+              <PasswordInput id="su-password" autoComplete="new-password" value={v.password} onChange={(e) => set('password', e.target.value)} {...described('password')} />
             </Field>
             <Field label="Type the password again" htmlFor="su-confirm" error={errors.confirm}>
-              <input id="su-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} {...described('confirm')} />
+              <PasswordInput id="su-confirm" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} {...described('confirm')} />
             </Field>
           </>
         )}

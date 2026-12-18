@@ -67,7 +67,7 @@ function start(cmd, args, env, ready) {
     const t = setTimeout(() => reject(new Error(`${cmd} did not start`)), 30_000);
     const onData = (d) => {
       if (process.env.DEBUG) process.stdout.write(d);
-      if (ready.test(String(d))) {
+      if (ready.test(String(d).replace(/\x1b\[[0-9;]*m/g, ""))) {
         clearTimeout(t);
         resolve(p);
       }
@@ -403,6 +403,14 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('tab', { name: /Ready for Pickup \(1\)/ }).click();
   expect((await page.getByTestId('deal').innerText()).includes('Held for Pickup'), 'deal shows Held for Pickup');
   await shot('6-ready');
+  // The seller needs the buyer's 4-digit pickup code (sent to the buyer).
+  const { rows: [pc] } = await db.query(`select code from public.deal_pickup_codes order by created_at desc limit 1`);
+  expect(/^[0-9]{4}$/.test(pc?.code ?? ''), 'accepting the order made a 4-digit pickup code');
+  expect(await page.getByRole('button', { name: 'Mark picked up' }).isDisabled(), 'pickup needs the code first');
+  await page.getByLabel("Buyer's pickup code").fill(pc.code === '0000' ? '1111' : '0000');
+  await page.getByRole('button', { name: 'Mark picked up' }).click();
+  await page.getByText(/pickup code is not right/).waitFor();
+  await page.getByLabel("Buyer's pickup code").fill(pc.code);
   await page.getByRole('button', { name: 'Mark picked up' }).click();
   await page.getByText('Marked as picked up.').waitFor();
   await page.getByRole('tab', { name: /Past Deals \(1\)/ }).click();
@@ -441,7 +449,8 @@ try {
       VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_test_only',
     }, /Local:/),
   );
-  const browser = await chromium.launch();
+  // PW_CHANNEL=msedge (or chrome) uses an installed browser instead of a Playwright download.
+  const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   try {
     await resetDemo(db);
     await flow(browser, 'desktop', { viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, ...nearGuntur }, 'http://127.0.0.1:5179/');

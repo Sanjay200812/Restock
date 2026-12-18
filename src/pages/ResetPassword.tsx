@@ -5,6 +5,7 @@ import { formatMobile, friendlyAuthError, normalizeMobile } from '../lib/format'
 import { useSession } from '../lib/session';
 import { MIN_PASSWORD } from '../components/AccountForm';
 import { ErrorNote, Field, Loading } from '../components/ui';
+import { PasswordInput } from '../components/PasswordInput';
 
 /**
  * Choose a new password. Reached from the "choose a new password" email link, or
@@ -56,10 +57,10 @@ export default function ResetPassword() {
       <form className="card auth-form" onSubmit={submit} noValidate>
         {who && <p className="muted small">For {who}</p>}
         <Field label="New password" htmlFor="new-password" hint={`At least ${MIN_PASSWORD} characters.`}>
-          <input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordInput id="new-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <Field label="Type it again" htmlFor="confirm-password">
-          <input id="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <PasswordInput id="confirm-password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
         </Field>
         <ErrorNote>{error}</ErrorNote>
         <div className="actions">

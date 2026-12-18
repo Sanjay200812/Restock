@@ -136,7 +136,16 @@ run('StockLoop database rules', () => {
       expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 20, quantity_held: 8, quantity_available: 12 });
       expect((await deal(dealId)).status).toBe('held');
 
-      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      // Pickup needs the buyer's 4-digit code; only the buyer can read it.
+      const code = await cafe.rpc<string>('get_pickup_code', { p_deal_id: dealId });
+      expect(code).toMatch(/^[0-9]{4}$/);
+      expect(await packaging.rpc('get_pickup_code', { p_deal_id: dealId })).toBeNull();
+      await expect(packaging.rpc('mark_picked_up', { p_deal_id: dealId })).rejects.toThrow(/Enter the 4-digit pickup code/);
+      const wrong = code === '0000' ? '1111' : '0000';
+      await expect(packaging.rpc('mark_picked_up', { p_deal_id: dealId, p_code: wrong })).rejects.toThrow(/not right/);
+      await expect(cafe.rpc('mark_picked_up', { p_deal_id: dealId, p_code: code })).rejects.toThrow(/Only the seller/);
+      expect((await deal(dealId)).status).toBe('held');
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId, p_code: code });
       // Pickup must not subtract a second time from what's available.
       expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 12, quantity_held: 0, quantity_available: 12 });
       d = await deal(dealId);
@@ -218,7 +227,7 @@ run('StockLoop database rules', () => {
       expect((await listing(ids.boxes)).quantity_held).toBe(2);
       expect((await listing(ids.straws)).quantity_held).toBe(5);
 
-      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId, p_code: await cafe.rpc<string>('get_pickup_code', { p_deal_id: dealId }) });
       expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 18, quantity_held: 0, quantity_available: 18 });
       expect(await listing(ids.straws)).toEqual({ quantity_on_hand: 10, quantity_held: 0, quantity_available: 10 });
       // Swaps are not sales.
@@ -355,7 +364,7 @@ run('StockLoop database rules', () => {
       expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 8, quantity_held: 8, quantity_available: 0 });
       // The held deal keeps its original price.
       expect(Number((await deal(dealId)).total_price)).toBe(800);
-      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId, p_code: await cafe.rpc<string>('get_pickup_code', { p_deal_id: dealId }) });
       expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 0, quantity_held: 0, quantity_available: 0 });
     });
 
@@ -562,7 +571,7 @@ run('StockLoop database rules', () => {
 
       await packaging.rpc('accept_deal', { p_deal_id: dealId });
       expect(await contactOf(cafe, ids.packaging)).toBe(1); // held
-      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId, p_code: await cafe.rpc<string>('get_pickup_code', { p_deal_id: dealId }) });
       expect(await contactOf(cafe, ids.packaging)).toBe(0); // finished: hidden again
     });
   });
@@ -673,6 +682,35 @@ run('StockLoop database rules', () => {
       } finally {
         await server.end();
         await db.admin.query(`delete from public.profiles where user_id = $1`, [ids.cafeUser]);
+      }
+    });
+  });
+  describe('Order emails', () => {
+    it('only the server reads deal details for emails, for a member of the deal, and each email is claimed once', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 1 });
+      await expect(cafe.query(`select * from public.deal_email_info('${dealId}', '${ids.cafeUser}')`)).rejects.toThrow(/permission denied/);
+      await expect(cafe.query(`select public.claim_deal_email('${dealId}', 'placed')`)).rejects.toThrow(/permission denied/);
+      await expect(cafe.query('select * from public.deal_pickup_codes')).rejects.toThrow(/permission denied/);
+      const server = new pg.Client({ connectionString: db.dbUrl });
+      await server.connect();
+      try {
+        await server.query('set role service_role');
+        const info = (await server.query(`select * from public.deal_email_info($1, $2)`, [dealId, ids.cafeUser])).rows;
+        expect(info).toHaveLength(1);
+        expect(info[0]).toMatchObject({ kind: 'order', status: 'pending', buyer_email: 'cafe@test.local', pickup_code: null });
+        // Someone outside the deal gets nothing.
+        const outsider = (await db.admin.query(`select user_id from public.shop_members where shop_id = $1 limit 1`, [ids.bakery])).rows[0].user_id;
+        expect((await server.query(`select * from public.deal_email_info($1, $2)`, [dealId, outsider])).rowCount).toBe(0);
+        expect((await server.query(`select public.claim_deal_email($1, 'placed') as ok`, [dealId])).rows[0].ok).toBe(true);
+        expect((await server.query(`select public.claim_deal_email($1, 'placed') as ok`, [dealId])).rows[0].ok).toBe(false);
+        await server.query(`select public.release_deal_email($1, 'placed')`, [dealId]);
+        expect((await server.query(`select public.claim_deal_email($1, 'placed') as ok`, [dealId])).rows[0].ok).toBe(true);
+        await packaging.rpc('accept_deal', { p_deal_id: dealId });
+        const held = (await server.query(`select status, pickup_code from public.deal_email_info($1, $2)`, [dealId, ids.cafeUser])).rows[0];
+        expect(held.status).toBe('held');
+        expect(held.pickup_code).toBe(await cafe.rpc<string>('get_pickup_code', { p_deal_id: dealId }));
+      } finally {
+        await server.end();
       }
     });
   });

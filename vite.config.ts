@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { DEFAULT_MODELS, stockAssistant } from './api/stock-assistant.ts';
 import { firebaseSession } from './api/firebase-session.ts';
+import { dealEmail } from './api/deal-email.ts';
 
 export default defineConfig(({ mode }) => {
   // Load every variable (no prefix filter) so the build can also use the names
@@ -49,6 +50,14 @@ export default defineConfig(({ mode }) => {
           projectId: clean(env.FIREBASE_PROJECT_ID) || firebase.projectId,
         });
         server.middlewares.use('/api/firebase-session', (req, res) => { void firebaseApi(req, res); });
+        const emailApi = dealEmail({
+          url: supabaseUrl,
+          secretKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
+          resendKey: env.RESEND_API_KEY || '',
+          from: env.EMAIL_FROM || 'StockLoop <onboarding@resend.dev>',
+          siteUrl: env.SITE_URL || 'http://127.0.0.1:5173',
+        });
+        server.middlewares.use('/api/deal-email', (req, res) => { void emailApi(req, res); });
       },
     }],
     define: {

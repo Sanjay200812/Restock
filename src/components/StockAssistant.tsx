@@ -13,13 +13,29 @@ type Result = Awaited<ReturnType<typeof askStockAssistant>>;
 
 /**
  * "Ask AI": describe what you need in your own words (English or Telugu).
- * Gemini only turns the question into a search (item, quantity, unit); the
+ * The AI only turns the question into a search (item, quantity, unit); the
  * stock itself is read from StockLoop with the shopper's own sign-in.
  */
-export function StockAssistant({ areaId, areaName, onOpen }: { areaId: string; areaName: string; onOpen: (shopId: string, query: string) => void }) {
+type Props = { areaId: string; areaName: string; onOpen: (shopId: string, query: string) => void };
+
+/** Inline "Ask AI for Stock" button that opens the assistant. */
+export function StockAssistant(props: Props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn btn-ghost stock-ai-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <SparkIcon size={18} />
+        Ask AI for Stock
+      </button>
+      {open && <StockAssistantDialog {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Props & { onClose: () => void }) {
   const { session, shop } = useSession();
   const basket = useBasket();
-  const [open, setOpen] = useState(false);
+  const open = true;
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [pending, setPending] = useState(false);
@@ -35,7 +51,7 @@ export function StockAssistant({ areaId, areaName, onOpen }: { areaId: string; a
   function close() {
     controller.current?.abort();
     setPending(false);
-    setOpen(false);
+    onClose();
   }
 
   async function ask(text: string) {
@@ -63,10 +79,6 @@ export function StockAssistant({ areaId, areaName, onOpen }: { areaId: string; a
 
   return (
     <>
-      <button type="button" className="btn btn-ghost stock-ai-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <SparkIcon size={18} />
-        Ask AI for Stock
-      </button>
       {open && (
         <Modal title="Ask AI for Stock" onClose={close}>
           {!session ? (
@@ -116,7 +128,7 @@ export function StockAssistant({ areaId, areaName, onOpen }: { areaId: string; a
                 <SparkIcon size={18} />
                 {pending ? 'Checking stock…' : 'Find stock'}
               </button>
-              <small>Google Gemini reads only your question. Don’t include phone numbers or other private details.</small>
+              <small>StockLoop AI reads only your question. Don’t include phone numbers or other private details.</small>
               <div aria-live="polite">
                 {error && <p className="note note-error">{error}</p>}
                 {result &&

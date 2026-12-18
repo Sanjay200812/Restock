@@ -78,13 +78,13 @@ export function nextStep(
         : { actor: 'other', text: `Waiting for ${names.seller} to accept or decline.` };
     case 'held':
       return role === 'seller'
-        ? { actor: 'you', text: `Stock is held. When ${names.buyer} collects it, mark it as picked up.` }
+        ? { actor: 'you', text: `Stock is held. When ${names.buyer} collects it, ask for their 4-digit pickup code and enter it below.` }
         : {
             actor: 'you',
             text:
               deal.kind === 'swap'
-                ? `Go to ${names.seller} to collect it and hand over your swap items.`
-                : `Go to ${names.seller} to collect it and pay at pickup.`,
+                ? `Go to ${names.seller} to collect it, hand over your swap items and tell them your pickup code.`
+                : `Go to ${names.seller} to collect it, pay at pickup and tell them your pickup code.`,
           };
     case 'picked_up':
       return { actor: 'nobody', text: 'Done. Nothing more to do.' };

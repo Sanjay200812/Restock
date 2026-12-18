@@ -48,7 +48,7 @@ export async function askStockAssistant(question: string, areaId: string, signal
   if (!res.ok) throw new Error(intent.error || 'AI search is unavailable.');
   if (!intent.query) return { intent, rows: [] };
 
-  // Use the existing signed-in browser client and its RLS rules. Gemini never gets inventory data.
+  // Use the existing signed-in browser client and its RLS rules. The AI never gets inventory data.
   const words = intent.query.split(/\s+/).filter(Boolean).slice(0, 6);
   if (!words.length || !Number.isInteger(intent.quantity) || intent.quantity < 1) {
     throw new Error('Could not understand that request.');
