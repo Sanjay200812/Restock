@@ -97,8 +97,15 @@ export function pickSender(config: Config): SendMail | null {
   const gmail = config.gmailUser && config.gmailAppPassword
     ? smtpSender({ host: 'smtp.gmail.com', port: 465, user: config.gmailUser, pass: config.gmailAppPassword.replace(/\s+/g, '') }, `StockLoop <${config.gmailUser}>`)
     : null;
-  const smtp = config.smtp?.host && config.smtp.user && config.smtp.pass
-    ? smtpSender(config.smtp, config.from.includes('resend.dev') ? `StockLoop <${config.smtp.user}>` : config.from)
+  // SMTP_USER + SMTP_PASS with a Gmail address needs no host: it goes through Gmail
+  // (the same set-up as Trinity Tech). Other services also set SMTP_HOST.
+  const smtpUser = config.smtp?.user ?? '';
+  const smtpHost = config.smtp?.host || (/@(gmail|googlemail)\.com$/i.test(smtpUser) ? 'smtp.gmail.com' : '');
+  const smtp = smtpHost && smtpUser && config.smtp?.pass
+    ? smtpSender(
+        { host: smtpHost, port: config.smtp.host ? config.smtp.port : 465, user: smtpUser, pass: smtpHost === 'smtp.gmail.com' ? config.smtp.pass.replace(/\s+/g, '') : config.smtp.pass },
+        config.from.includes('resend.dev') ? `StockLoop <${smtpUser}>` : config.from,
+      )
     : null;
   const resend = config.resendKey ? resendSender(config.resendKey, config.from) : null;
   switch ((config.provider || '').trim().toLowerCase()) {

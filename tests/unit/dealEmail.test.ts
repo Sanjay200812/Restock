@@ -87,6 +87,9 @@ describe('order emails', () => {
     expect(pickSender({ ...base, resendKey: '' })).toBeNull();
     expect(pickSender({ ...base, resendKey: 're_x', provider: 'smtp' })).toBeNull();
     expect(pickSender({ ...base, resendKey: '', smtp: { host: 'smtp.x.in', port: 587, user: 'u', pass: 'p' } })).toBeTypeOf('function');
+    // Gmail address in SMTP_USER works without SMTP_HOST (Trinity Tech set-up).
+    expect(pickSender({ ...base, resendKey: '', smtp: { host: '', port: 587, user: 'shop@gmail.com', pass: 'abcd efgh ijkl mnop' } })).toBeTypeOf('function');
+    expect(pickSender({ ...base, resendKey: '', smtp: { host: '', port: 587, user: 'shop@zoho.in', pass: 'p' } })).toBeNull();
     expect(pickSender({ ...base, resendKey: 're_x' })).toBeTypeOf('function');
     expect(pickSender({ ...base, resendKey: '', gmailUser: 'a@gmail.com', gmailAppPassword: 'abcd efgh ijkl mnop' })).toBeTypeOf('function');
   });
