@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMails, type DealInfo } from '../../api/deal-email';
+import { buildMails, type DealInfo, pickSender, qty } from '../../api/deal-email';
 
 const deal = (over: Partial<DealInfo> = {}): DealInfo => ({
   deal_id: 'b0000000-0000-4000-8000-000000000001',
@@ -62,7 +62,21 @@ describe('order emails', () => {
   it('swaps say what is offered instead of a price', () => {
     const [m] = buildMails('placed', deal({ kind: 'swap', total_price: 0, offered_item_name: 'Paper cups', offered_quantity: 50, offered_unit: 'piece' }), 'https://x.app');
     expect(m.subject).toContain('swap request');
-    expect(m.text).toContain('in exchange for 50 piece Paper cups');
+    expect(m.text).toContain('in exchange for 50 pieces of Paper cups');
     expect(m.text).not.toContain('₹');
+  });
+
+  it('writes quantities the way people read them', () => {
+    expect(qty(1, 'pack')).toBe('1 pack');
+    expect(qty(3, 'pack')).toBe('3 packs');
+    expect(qty(2, 'kg')).toBe('2 kg');
+    expect(qty(2, 'pack of 5')).toBe('2 pack of 5');
+  });
+
+  it('uses Gmail when it is set up, else Resend, else nothing', () => {
+    const base = { url: 'u', secretKey: 's', from: 'f', siteUrl: 'x' };
+    expect(pickSender({ ...base, resendKey: '' })).toBeNull();
+    expect(pickSender({ ...base, resendKey: 're_x' })).toBeTypeOf('function');
+    expect(pickSender({ ...base, resendKey: '', gmailUser: 'a@gmail.com', gmailAppPassword: 'abcd efgh ijkl mnop' })).toBeTypeOf('function');
   });
 });

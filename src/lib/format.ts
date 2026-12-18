@@ -8,11 +8,27 @@ export function formatRupees(value: number | string): string {
 }
 
 export function plural(n: number, unit: string): string {
-  if (n === 1) return `${n} ${unit}`;
-  // "pack" → "packs", "box" → "boxes", "kg" stays "kg".
-  if (/^(kg|g|l|ml|m|cm)$/i.test(unit)) return `${n} ${unit}`;
-  if (/(s|x|ch|sh)$/i.test(unit)) return `${n} ${unit}es`;
-  return `${n} ${unit}s`;
+  return `${n} ${n === 1 ? unit : unitPlural(unit)}`;
+}
+
+/** "pack" → "packs", "box" → "boxes"; "kg", "pcs" and "pack of 5" stay as they are. */
+export function unitPlural(unit: string): string {
+  const u = unit.trim();
+  if (!u || /^(kg|g|l|ml|m|cm)$/i.test(u) || /s$/i.test(u) || /\d/.test(u)) return u;
+  if (/(x|ch|sh)$/i.test(u)) return `${u}es`;
+  return `${u}s`;
+}
+
+/** Common units, so a quantity always reads like "3 packs" or "2 kg". */
+export const UNITS = ['piece', 'pack', 'packet', 'box', 'bottle', 'bag', 'carton', 'dozen', 'strip', 'tin', 'jar', 'kg', 'g', 'litre', 'ml'];
+
+/** Validate a unit. It must be a word (pack, kg), not a number. */
+export function unitError(raw: string): string | null {
+  const u = raw.trim();
+  if (!u) return 'Choose a unit, like pack or kg.';
+  if (!/\p{L}/u.test(u)) return 'A unit is a word like pack, box or kg. Put the number in Quantity.';
+  if (/^\d/.test(u)) return 'Start the unit with a word, like "pack of 5". Put how many in Quantity.';
+  return null;
 }
 
 export const conditionLabels: Record<Condition, string> = {

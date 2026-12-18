@@ -10,6 +10,7 @@ import { EMAIL_RE } from '../components/AccountForm';
 import { GoogleButton } from '../components/GoogleButton';
 import { ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
 import { PasswordInput } from '../components/PasswordInput';
+import { useCooldown } from '../lib/useCooldown';
 
 type Tab = 'email' | 'mobile';
 
@@ -36,6 +37,7 @@ export default function SignIn() {
   const [code, setCode] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const confirmation = useRef<ConfirmationResult | null>(null);
+  const [resendIn, startCooldown] = useCooldown();
   const [info, setInfo] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   // Supabase puts an error in the address bar if a Google sign-in or an email link failed.
   const [error, setError] = useState<string | null>(() => {
@@ -117,24 +119,40 @@ export default function SignIn() {
       if (status === 'none') {
         return navigate('/signup', { state: { phone, notice: `No account uses ${formatMobile(phone)} yet. Create your account below.` } });
       }
+      if (!firebaseEnabled && status === 'unverified') {
+        return setError('This number is on an account but is not verified for SMS sign-in yet. Sign in with your email and password, then verify your number.');
+      }
+      // Go straight to the code box; the SMS is sent from there.
+      setCodeSentTo(phone);
+      setCode('');
+    } catch (err) {
+      setError(friendlyAuthError(err));
+      return;
+    } finally {
+      setBusy(null);
+    }
+    await deliverCode(phone);
+  }
+
+  /** Sends (or re-sends) the SMS code to a number that has an account. */
+  async function deliverCode(phone: string) {
+    setError(null);
+    setInfo(`Sending a code to ${formatMobile(phone)}…`);
+    setBusy('sms');
+    confirmation.current = null;
+    try {
       if (firebaseEnabled) {
         // Firebase sends the SMS; the code proves the number, so it also works for numbers not yet verified.
         confirmation.current = await sendPhoneCode(phone, 'recaptcha-slot');
-        setCodeSentTo(phone);
-        setCode('');
-        setInfo(`We sent a 6-digit code by SMS to ${formatMobile(phone)}.`);
-        return;
+      } else {
+        // Never create a login here.
+        const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
+        if (error) throw error;
       }
-      if (status === 'unverified') {
-        return setError('This number is on an account but is not verified for SMS sign-in yet. Sign in with your email and password, then verify your number.');
-      }
-      // Never create a login here, even if the check above could not run.
-      const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
-      if (error) throw error;
-      setCodeSentTo(phone);
-      setCode('');
-      setInfo(`We sent a code by SMS to ${formatMobile(phone)}.`);
+      setInfo(`We sent a 6-digit code by SMS to ${formatMobile(phone)}.`);
+      startCooldown(30);
     } catch (err) {
+      setInfo(null);
       setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
     } finally {
       setBusy(null);
@@ -149,7 +167,8 @@ export default function SignIn() {
     if (!/^\d{4,10}$/.test(token)) return setError('Enter the code from the SMS.');
     setBusy('verify');
     try {
-      if (firebaseEnabled && confirmation.current) {
+      if (firebaseEnabled) {
+        if (!confirmation.current) throw new Error('The code has not been sent yet. Tap "Send a new code".');
         const result = await confirmPhoneCode(confirmation.current, token);
         if (result.status === 'new') {
           return navigate('/signup', { state: { phone: codeSentTo, notice: `${formatMobile(codeSentTo)} is verified. Create your account below.` } });
@@ -220,14 +239,14 @@ export default function SignIn() {
         ) : (
           <form id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" className="auth-form" onSubmit={verifyCode} noValidate>
             <Field label="Code from the SMS" htmlFor="auth-code">
-              <input id="auth-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
+              <input id="auth-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
             <div className="actions">
-              <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); }} disabled={busy !== null}>
+              <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy === 'verify'}>
                 Change number
               </button>
-              <button type="button" className="link" onClick={() => void sendCode()} disabled={busy !== null}>
-                Send a new code
+              <button type="button" className="link" onClick={() => void deliverCode(codeSentTo)} disabled={busy !== null || resendIn > 0}>
+                {busy === 'sms' ? 'Sending…' : resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
               </button>
               <button type="submit" className="btn btn-primary" disabled={busy !== null}>
                 {busy === 'verify' ? 'Checking…' : 'Verify and sign in'}

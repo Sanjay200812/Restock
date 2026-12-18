@@ -3,7 +3,8 @@ import { askStockAssistant } from '../lib/stockAssistant';
 import { SparkIcon } from '../components/Icons';
 import { Link } from 'react-router-dom';
 import { closeRequest, createRequest, getAreas, getCategories, getMatches, getMyRequests, getOtherOpenRequests, getShops } from '../lib/api';
-import { formatDateTime, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
+import { formatDateTime, formatRupees, friendlyError, plural, quantityError, unitError } from '../lib/format';
+import { UnitField } from '../components/UnitField';
 import type { Area, Category, Shop, StockRequest } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
@@ -186,7 +187,7 @@ function RequestForm({
     category: !category ? 'Choose a category.' : null,
     area: !areaId ? 'Choose an area.' : null,
     quantity: quantityError(quantity),
-    unit: !unit.trim() ? 'Enter a unit, like pack or kg.' : null,
+    unit: unitError(unit),
     neededBy: !neededBy ? 'Say when you need it by.' : null,
   };
   const hasErrors = Object.values(errors).some(Boolean);
@@ -308,7 +309,7 @@ function RequestForm({
         <input id="r-qty" type="number" inputMode="numeric" min={1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </Field>
       <Field label="Unit" htmlFor="r-unit" error={show('unit')} hint="Use the same unit sellers use, e.g. pack">
-        <input id="r-unit" value={unit} onChange={(e) => setUnit(e.target.value)} maxLength={30} />
+        <UnitField id="r-unit" value={unit} onChange={setUnit} />
       </Field>
       <Field label="Needed by" htmlFor="r-needed" error={show('neededBy')}>
         <input id="r-needed" type="datetime-local" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />

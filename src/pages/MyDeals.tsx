@@ -187,6 +187,12 @@ function DealCard({
       </p>
       <StatusSteps status={d.status} />
       <dl className="facts">
+        <div>
+          <dt>{d.kind === 'swap' ? (role === 'seller' ? `${buyer} gets` : 'You get') : role === 'seller' ? `${buyer} is buying` : 'You are buying'}</dt>
+          <dd data-testid="deal-qty">
+            <strong>{plural(d.quantity, d.unit)}</strong> of {d.item_name}
+          </dd>
+        </div>
         {d.kind === 'order' ? (
           <div>
             <dt>Total (paid at pickup)</dt>

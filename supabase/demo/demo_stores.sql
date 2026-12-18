@@ -3,7 +3,7 @@
 -- Shops are flagged shops.is_demo = true; remove_demo_stores.sql deletes all of it.
 -- Logins are stockloop1@demo.com ... stockloop9@demo.com. The password hash is filled
 -- in when this is run ({{DEMO_PASSWORD_HASH}}); the password is kept only in the
--- git-ignored store-accounts.local.md, never in git. demo.com addresses are never emailed.
+-- git-ignored store-logins/ folder, never in git. demo.com addresses are never emailed.
 
 begin;
 

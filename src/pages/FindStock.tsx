@@ -12,7 +12,7 @@ import {
   placeOrder,
   type StoreSummary,
 } from '../lib/api';
-import { conditionLabels, formatDateTime, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
+import { conditionLabels, formatDateTime, formatRupees, friendlyError, plural, quantityError, unitPlural } from '../lib/format';
 import { detectPosition, distanceKm, nearestArea, rememberArea, rememberedArea } from '../lib/location';
 import { lookFor, storeLook } from '../lib/look';
 import { useSession } from '../lib/session';
@@ -705,7 +705,7 @@ function OrderDialog({
           <p>
             {plural(listing.quantity_available, listing.unit)} available at {formatRupees(listing.price_per_unit)} per {listing.unit}.
           </p>
-          <Field label={`How many ${listing.unit}s?`} htmlFor="order-qty" error={qty !== '' ? qErr : null}>
+          <Field label={`How many ${unitPlural(listing.unit)}?`} htmlFor="order-qty" error={qty !== '' ? qErr : null}>
             <input
               id="order-qty"
               inputMode="numeric"
@@ -820,7 +820,7 @@ function SwapDialog({
       ) : (
         <form onSubmit={submit} noValidate>
           <p>Instead of paying, offer some of your own listed stock. Nothing is held until {sellerName} accepts.</p>
-          <Field label={`You want (${listing.unit}s)`} htmlFor="swap-qty" error={qErr}>
+          <Field label={`You want (${unitPlural(listing.unit)})`} htmlFor="swap-qty" error={qErr}>
             <input id="swap-qty" type="number" inputMode="numeric" min={1} step={1} max={listing.quantity_available} value={qty} onChange={(e) => setQty(e.target.value)} />
           </Field>
           <Field label="You offer" htmlFor="swap-offer">
@@ -834,7 +834,7 @@ function SwapDialog({
             </select>
           </Field>
           {offered && (
-            <Field label={`How many ${offered.unit}s you offer`} htmlFor="swap-offer-qty" error={oErr}>
+            <Field label={`How many ${unitPlural(offered.unit)} you offer`} htmlFor="swap-offer-qty" error={oErr}>
               <input id="swap-offer-qty" type="number" inputMode="numeric" min={1} step={1} max={offered.quantity_available} value={offerQty} onChange={(e) => setOfferQty(e.target.value)} />
             </Field>
           )}

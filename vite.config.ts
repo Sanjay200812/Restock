@@ -54,6 +54,8 @@ export default defineConfig(({ mode }) => {
           url: supabaseUrl,
           secretKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
           resendKey: env.RESEND_API_KEY || '',
+          gmailUser: (env.GMAIL_USER || '').trim(),
+          gmailAppPassword: env.GMAIL_APP_PASSWORD || '',
           from: env.EMAIL_FROM || 'StockLoop <onboarding@resend.dev>',
           siteUrl: env.SITE_URL || 'http://127.0.0.1:5173',
         });

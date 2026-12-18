@@ -7,6 +7,7 @@ import { getMyProfile } from '../lib/api';
 import { formatMobile, friendlyAuthError, normalizeMobile } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
+import { useCooldown } from '../lib/useCooldown';
 import { ErrorNote, Loading, SuccessNote, Field } from '../components/ui';
 
 /**
@@ -24,6 +25,7 @@ export default function VerifyMobile() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const confirmation = useRef<ConfirmationResult | null>(null);
+  const [resendIn, startCooldown] = useCooldown();
 
   if (loading || profile.loading) return <Loading />;
   if (!session) return <Navigate to="/signin" replace />;
@@ -56,6 +58,11 @@ export default function VerifyMobile() {
   async function sendCode() {
     setError(null);
     setBusy(true);
+    // Show the code box straight away; the SMS arrives while you wait.
+    setSent(true);
+    setCode('');
+    setInfo(`Sending a code to ${formatMobile(phone!)}…`);
+    confirmation.current = null;
     try {
       if (firebaseEnabled) {
         confirmation.current = await sendPhoneCode(phone!, 'recaptcha-slot');
@@ -64,9 +71,8 @@ export default function VerifyMobile() {
         const { error } = await db().auth.updateUser({ phone: phone! });
         if (error) throw error;
       }
-      setSent(true);
-      setCode('');
       setInfo(`We sent a code by SMS to ${formatMobile(phone!)}.`);
+      startCooldown(30);
     } catch (err) {
       setInfo(null);
       setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
@@ -82,7 +88,8 @@ export default function VerifyMobile() {
     setError(null);
     setBusy(true);
     try {
-      if (firebaseEnabled && confirmation.current) {
+      if (firebaseEnabled) {
+        if (!confirmation.current) throw new Error('The code has not been sent yet. Tap "Send a new code".');
         await confirmPhoneCode(confirmation.current, token, 'link-phone');
         await db().auth.refreshSession();
       } else {
@@ -121,8 +128,8 @@ export default function VerifyMobile() {
               <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
             <div className="actions">
-              <button type="button" className="link" onClick={() => void sendCode()} disabled={busy}>
-                Send a new code
+              <button type="button" className="link" onClick={() => void sendCode()} disabled={busy || resendIn > 0}>
+                {resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
               </button>
               <Link to="/">Skip for now</Link>
               <button type="submit" className="btn btn-primary" disabled={busy}>

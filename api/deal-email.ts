@@ -1,8 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import nodemailer from 'nodemailer';
 
 /**
- * Order emails (sent with Resend).
+ * Order emails (sent through Gmail when GMAIL_USER + GMAIL_APP_PASSWORD are set,
+ * otherwise through Resend).
  *
  * After a shop places, accepts, declines, cancels or completes a deal, the browser
  * posts { dealId, event } here with its StockLoop sign-in. This server:
@@ -14,7 +16,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export type DealEvent = 'placed' | 'accepted' | 'declined' | 'cancelled' | 'picked_up';
 const EVENTS: DealEvent[] = ['placed', 'accepted', 'declined', 'cancelled', 'picked_up'];
 
-type Config = { url: string; secretKey: string; resendKey: string; from: string; siteUrl: string };
+type Config = {
+  url: string;
+  secretKey: string;
+  resendKey: string;
+  from: string;
+  siteUrl: string;
+  gmailUser?: string;
+  gmailAppPassword?: string;
+};
 export type Mail = { to: string; subject: string; html: string; text: string };
 type SendMail = (mail: Mail) => Promise<void>;
 
@@ -59,17 +69,49 @@ function resendSender(apiKey: string, from: string): SendMail {
   };
 }
 
+/**
+ * Gmail sends to any address without owning a domain (about 500 emails a day).
+ * It needs a Google "app password" (Google Account > Security > App passwords),
+ * never the normal Gmail password.
+ */
+function gmailSender(user: string, appPassword: string): SendMail {
+  const transport = nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    auth: { user, pass: appPassword.replace(/\s+/g, '') },
+  });
+  return async (mail) => {
+    await transport.sendMail({ from: `StockLoop <${user}>`, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text });
+  };
+}
+
+/** Gmail when it is set up, otherwise Resend, otherwise none. */
+export function pickSender(config: Config): SendMail | null {
+  if (config.gmailUser && config.gmailAppPassword) return gmailSender(config.gmailUser, config.gmailAppPassword);
+  if (config.resendKey) return resendSender(config.resendKey, config.from);
+  return null;
+}
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const rupees = (n: number) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const mobile = (p: string | null) => (p && /^\+91\d{10}$/.test(p) ? `+91 ${p.slice(3, 8)} ${p.slice(8)}` : p || '');
-const qty = (n: number | null, unit: string | null) => `${Number(n)} ${unit ?? ''}`.trim();
+/** "1 pack", "3 packs", "2 kg" — the same wording the site uses. */
+export function qty(n: number | null, unit: string | null): string {
+  const count = Number(n);
+  const u = (unit ?? '').trim();
+  if (!u) return String(count);
+  if (count === 1 || /^(kg|g|l|ml|m|cm)$/i.test(u) || /s$/i.test(u) || /\d/.test(u)) return `${count} ${u}`;
+  if (/(x|ch|sh)$/i.test(u)) return `${count} ${u}es`;
+  return `${count} ${u}s`;
+}
 
 /** The emails for one event: who gets what. Pure, so it is easy to test. */
 export function buildMails(event: DealEvent, d: DealInfo, siteUrl: string): Mail[] {
-  const what = `${qty(d.quantity, d.unit)} ${d.item_name}`;
+  const what = `${qty(d.quantity, d.unit)} of ${d.item_name}`;
   const isOrder = d.kind === 'order';
   const noun = isOrder ? 'order' : 'swap request';
-  const extra = isOrder ? ` · ${rupees(d.total_price)} (pay at pickup)` : ` · in exchange for ${qty(d.offered_quantity, d.offered_unit)} ${d.offered_item_name ?? ''}`;
+  const extra = isOrder ? ` · ${rupees(d.total_price)} (pay at pickup)` : ` · in exchange for ${qty(d.offered_quantity, d.offered_unit)} of ${d.offered_item_name ?? ''}`;
   const deals = `${siteUrl.replace(/\/$/, '')}/deals`;
   const mails: Mail[] = [];
   const add = (to: string | null, subject: string, lines: string[], code?: string | null) => {
@@ -144,7 +186,7 @@ ${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#
   return mails.filter((m) => !/@(example\.(com|org|net)|demo\.com)$/i.test(m.to));
 }
 
-export function dealEmail(config: Config, sendMail: SendMail = resendSender(config.resendKey, config.from)) {
+export function dealEmail(config: Config, sendMail: SendMail | null = pickSender(config)) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const send = (code: number, body: object) => {
       res.statusCode = code;
@@ -154,7 +196,7 @@ export function dealEmail(config: Config, sendMail: SendMail = resendSender(conf
     };
     if (req.method !== 'POST') return send(405, { error: 'Use POST.' });
     // Emails are optional: without the keys the site works and simply sends none.
-    if (!config.url || !config.secretKey || !config.resendKey) return send(200, { sent: 0, reason: 'not-configured' });
+    if (!config.url || !config.secretKey || !sendMail) return send(200, { sent: 0, reason: 'not-configured' });
 
     let body: { dealId?: unknown; event?: unknown };
     try {
@@ -197,8 +239,9 @@ export function dealEmail(config: Config, sendMail: SendMail = resendSender(conf
       if (claimError) throw claimError;
       if (!fresh) return send(200, { sent: 0, reason: 'already-sent' });
 
-      const results = await Promise.allSettled(mails.map(sendMail));
+      const results = await Promise.allSettled(mails.map((m) => sendMail(m)));
       const sent = results.filter((r) => r.status === 'fulfilled').length;
+      for (const r of results) if (r.status === 'rejected') console.error('deal-email:', String(r.reason).slice(0, 300));
       if (sent === 0) {
         await admin.rpc('release_deal_email', { p_deal_id: dealId, p_event: event });
         if (process.env.DEBUG_DEAL_EMAIL) console.error(results);
@@ -216,6 +259,8 @@ const handler = dealEmail({
   url: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
   secretKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   resendKey: process.env.RESEND_API_KEY || '',
+  gmailUser: (process.env.GMAIL_USER || '').trim(),
+  gmailAppPassword: process.env.GMAIL_APP_PASSWORD || '',
   // Without your own verified domain, Resend only sends from onboarding@resend.dev,
   // and only to the email address of your Resend account.
   from: process.env.EMAIL_FROM || 'StockLoop <onboarding@resend.dev>',

@@ -60,8 +60,12 @@ export async function signInWithGoogleViaFirebase(): Promise<FirebaseResult> {
 
 let verifier: RecaptchaVerifier | null = null;
 
-/** Sends the SMS code. `buttonId` is the button that was pressed (invisible reCAPTCHA sits on it). */
-export async function sendPhoneCode(phone: string, buttonId: string): Promise<ConfirmationResult> {
+/**
+ * Sends the SMS code. `slotId` is an empty element on the page; each send gets a
+ * brand-new box inside it, because Firebase can't reuse a reCAPTCHA box after
+ * clear() — reusing it is what made "Send a new code" fail.
+ */
+export async function sendPhoneCode(phone: string, slotId: string): Promise<ConfirmationResult> {
   const auth = await firebaseAuth();
   const { RecaptchaVerifier, signInWithPhoneNumber } = await import('firebase/auth');
   try {
@@ -69,7 +73,13 @@ export async function sendPhoneCode(phone: string, buttonId: string): Promise<Co
   } catch {
     /* already removed */
   }
-  verifier = new RecaptchaVerifier(auth, buttonId, { size: 'invisible' });
+  verifier = null;
+  const slot = document.getElementById(slotId);
+  if (!slot) throw new Error('Please reload the page and try again.');
+  slot.replaceChildren();
+  const box = document.createElement('div');
+  slot.appendChild(box);
+  verifier = new RecaptchaVerifier(auth, box, { size: 'invisible' });
   try {
     return await signInWithPhoneNumber(auth, phone, verifier);
   } catch (e) {
@@ -80,6 +90,7 @@ export async function sendPhoneCode(phone: string, buttonId: string): Promise<Co
       /* ignore */
     }
     verifier = null;
+    slot.replaceChildren();
     throw e;
   }
 }

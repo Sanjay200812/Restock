@@ -754,3 +754,8 @@ html.auth-page body {
 }
 .intro-skip:hover { background: #fff; }
 .intro-skip:focus-visible { outline: 3px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+
+/* Unit picker: list of common units, with a text box for "Other". */
+.unit-field { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.unit-field select { flex: 1 1 8rem; }
+.unit-field input { flex: 2 1 10rem; }

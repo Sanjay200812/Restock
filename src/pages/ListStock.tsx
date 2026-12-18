@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { archiveListing, createListing, getAreas, getCategories, getMyListings, updateListing, type ListingInput } from '../lib/api';
-import { conditionLabels, formatRupees, friendlyError, plural, priceError, quantityError } from '../lib/format';
+import { conditionLabels, formatRupees, friendlyError, plural, priceError, quantityError, unitError } from '../lib/format';
+import { UnitField } from '../components/UnitField';
 import type { Area, Category, Condition, Listing, Shop } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
@@ -135,7 +136,7 @@ function ListingForm({
     condition: !condition ? 'Choose a condition.' : null,
     area: !areaId ? 'Choose an area.' : null,
     quantity: qtyErr,
-    unit: !unit.trim() ? 'Enter a unit, like pack or kg.' : null,
+    unit: editing && held > 0 && unit.trim() === editing.unit ? null : unitError(unit),
     price: priceError(price),
     pickupWindow: pickupWindow.trim().length < 2 ? 'Say when shops can pick up.' : null,
   };
@@ -214,10 +215,10 @@ function ListingForm({
       >
         <input id="l-qty" type="number" inputMode="numeric" min={editing ? held : 1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </Field>
-      <Field label="Unit" htmlFor="l-unit" error={show('unit')} hint={editing && held > 0 ? "Can't change while orders are open." : 'e.g. pack, kg, box'}>
-        <input id="l-unit" value={unit} onChange={(e) => setUnit(e.target.value)} maxLength={30} />
+      <Field label="Unit" htmlFor="l-unit" error={show('unit')} hint={editing && held > 0 ? "Can't change while orders are open." : 'Price and quantity are counted in this unit.'}>
+        <UnitField id="l-unit" value={unit} onChange={setUnit} disabled={Boolean(editing && held > 0)} />
       </Field>
-      <Field label="Price per unit (₹)" htmlFor="l-price" error={show('price')}>
+      <Field label={unit.trim() && !unitError(unit) ? `Price per ${unit.trim()} (₹)` : 'Price per unit (₹)'} htmlFor="l-price" error={show('price')}>
         <input id="l-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 100" />
       </Field>
       <Field label="Pickup window" htmlFor="l-window" error={show('pickupWindow')} hint="When buyers can collect, e.g. Mon–Sat, 10am–6pm">

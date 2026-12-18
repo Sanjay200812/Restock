@@ -9,3 +9,5 @@ test-results
 playwright-report
 *.local.md
 *.local.png
+*.local.txt
+store-logins/

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMobile, formatRupees, gstinError, nextStep, normalizeMobile, plural, priceError, quantityError, statusLabels } from '../../src/lib/format';
+import { formatMobile, formatRupees, gstinError, nextStep, normalizeMobile, plural, priceError, quantityError, statusLabels, unitError, unitPlural } from '../../src/lib/format';
 
 const deal = (status: 'pending' | 'held' | 'picked_up' | 'cancelled', kind: 'order' | 'swap' = 'order') => ({
   status,
@@ -55,6 +55,24 @@ describe('formatting', () => {
   });
   it('uses plain-language status names', () => {
     expect(Object.values(statusLabels)).toEqual(['Waiting for Seller', 'Held for Pickup', 'Picked Up', 'Cancelled']);
+  });
+});
+
+describe('units', () => {
+  it('needs a word, not just a number', () => {
+    expect(unitError('')).toMatch(/Choose a unit/);
+    expect(unitError('5')).toMatch(/word/);
+    expect(unitError('56')).toMatch(/word/);
+    expect(unitError('5 pack')).toMatch(/Start the unit with a word/);
+    expect(unitError('pack')).toBeNull();
+    expect(unitError('pack of 5')).toBeNull();
+    expect(unitError('కిలో')).toBeNull();
+  });
+  it('plural forms for labels', () => {
+    expect(unitPlural('pack')).toBe('packs');
+    expect(unitPlural('pcs')).toBe('pcs');
+    expect(unitPlural('pack of 5')).toBe('pack of 5');
+    expect(plural(2, 'pcs')).toBe('2 pcs');
   });
 });
 
