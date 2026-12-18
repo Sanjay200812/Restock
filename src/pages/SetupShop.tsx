@@ -12,13 +12,12 @@ import type { PendingSignup } from './SignUp';
  * Signed in, but no StockLoop business yet. Two ways to get here:
  *   1. You created an account with email + password and just confirmed the email:
  *      the details you typed are saved now, with no second form.
- *   2. You used Continue with Google (or a mobile login with no business): we say
- *      there is no StockLoop account yet and ask whether to create one.
+ *   2. You used Continue with Google (or a mobile login with no business): the
+ *      details form opens straight away, with your email (or mobile) filled in.
  */
 export default function SetupShop() {
   const { loading, session, shop, refreshShop, signOut } = useSession();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [autoFailed, setAutoFailed] = useState(false);
   const tried = useRef(false);
@@ -73,27 +72,6 @@ export default function SetupShop() {
 
   const who = authEmail || (authPhone ? formatMobile(authPhone) : 'this login');
 
-  if (!pending && !creating)
-    return (
-      <section className="narrow" aria-labelledby="setup-title">
-        <h1 id="setup-title">Create your StockLoop account?</h1>
-        <div className="card auth-card">
-          <p>
-            There is no StockLoop account for <strong>{who}</strong> yet.
-          </p>
-          <p>Create one now? It takes a minute: your name, mobile number, business name, area and address.</p>
-          <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-              Create account
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => void signOut()}>
-              Use a different account
-            </button>
-          </div>
-        </div>
-      </section>
-    );
-
   async function submit(v: AccountValues) {
     setError(null);
     try {
@@ -105,9 +83,9 @@ export default function SetupShop() {
 
   return (
     <section className="narrow" aria-labelledby="setup-title">
-      <h1 id="setup-title">{pending ? 'Check your details' : 'Create your StockLoop account'}</h1>
+      <h1 id="setup-title">{pending ? 'Check your details' : 'Finish creating your account'}</h1>
       <p className="lead">
-        Signed in as <strong>{who}</strong>. Your login belongs to one business.
+        Signed in as <strong>{who}</strong>. A few details about you and your business, and you're in.
       </p>
       {autoFailed && <ErrorNote>We could not save your business yet. Fix the details below and try again.</ErrorNote>}
       <AccountForm

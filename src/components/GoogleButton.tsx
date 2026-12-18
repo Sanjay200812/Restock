@@ -1,16 +1,28 @@
 import { useState } from 'react';
 import { db } from '../lib/supabase';
 import { friendlyAuthError } from '../lib/format';
+import { firebaseEnabled, friendlyFirebaseError, signInWithGoogleViaFirebase } from '../lib/firebase';
 
 /**
- * "Continue with Google". After Google, Supabase sends the browser back to
- * /signin, which checks for a StockLoop account: if there is one you are in,
- * otherwise you are asked to create one.
+ * "Continue with Google". With Firebase set up, Google opens in a pop-up and
+ * /api/firebase-session signs you in; otherwise Supabase's Google sign-in is used.
+ * Either way, a Google account without a StockLoop business goes to /setup.
  */
 export function GoogleButton({ onError, disabled }: { onError: (msg: string) => void; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
+    if (firebaseEnabled) {
+      // Firebase opens Google in a small window; the page then signs you in to StockLoop.
+      try {
+        await signInWithGoogleViaFirebase();
+      } catch (err) {
+        onError(friendlyFirebaseError(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const { error } = await db().auth.signInWithOAuth({
         provider: 'google',

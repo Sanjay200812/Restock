@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { ConfirmationResult } from 'firebase/auth';
+import { confirmPhoneCode, firebaseEnabled, friendlyFirebaseError, sendPhoneCode } from '../lib/firebase';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { getMyProfile } from '../lib/api';
@@ -21,6 +23,7 @@ export default function VerifyMobile() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const confirmation = useRef<ConfirmationResult | null>(null);
 
   if (loading || profile.loading) return <Loading />;
   if (!session) return <Navigate to="/signin" replace />;
@@ -54,15 +57,19 @@ export default function VerifyMobile() {
     setError(null);
     setBusy(true);
     try {
-      // Supabase sends a code to the new number; it is added to the login once the code is entered.
-      const { error } = await db().auth.updateUser({ phone: phone! });
-      if (error) throw error;
+      if (firebaseEnabled) {
+        confirmation.current = await sendPhoneCode(phone!, 'recaptcha-slot');
+      } else {
+        // Supabase sends a code to the new number; it is added to the login once the code is entered.
+        const { error } = await db().auth.updateUser({ phone: phone! });
+        if (error) throw error;
+      }
       setSent(true);
       setCode('');
       setInfo(`We sent a code by SMS to ${formatMobile(phone!)}.`);
     } catch (err) {
       setInfo(null);
-      setError(friendlyAuthError(err));
+      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -75,12 +82,17 @@ export default function VerifyMobile() {
     setError(null);
     setBusy(true);
     try {
-      const { error } = await db().auth.verifyOtp({ phone: phone!, token, type: 'phone_change' });
-      if (error) throw error;
+      if (firebaseEnabled && confirmation.current) {
+        await confirmPhoneCode(confirmation.current, token, 'link-phone');
+        await db().auth.refreshSession();
+      } else {
+        const { error } = await db().auth.verifyOtp({ phone: phone!, token, type: 'phone_change' });
+        if (error) throw error;
+      }
       navigate('/', { replace: true });
     } catch (err) {
       setInfo(null);
-      setError(friendlyAuthError(err));
+      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -119,6 +131,7 @@ export default function VerifyMobile() {
             </div>
           </form>
         )}
+        <div id="recaptcha-slot" />
       </div>
     </section>
   );

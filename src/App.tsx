@@ -1,11 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { isConfigured } from './lib/supabase';
 import { useSession } from './lib/session';
-import { useReveal, useScrolled } from './lib/useReveal';
+import { useScrolled } from './lib/useReveal';
 import type { Shop } from './lib/types';
 import { Empty, Loading } from './components/ui';
 import { Logo } from './components/Logo';
+import { useBasket } from './lib/basket';
+import {
+  BoxIcon,
+  CartIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  DealsIcon,
+  HeartIcon,
+  ListIcon,
+  LogoutIcon,
+  MailIcon,
+  SearchIcon,
+  UserIcon,
+} from './components/Icons';
 import FindStock from './pages/FindStock';
 import ListStock from './pages/ListStock';
 import AskForStock from './pages/AskForStock';
@@ -16,16 +30,25 @@ import VerifyMobile from './pages/VerifyMobile';
 import ForgotPassword from './pages/ForgotPassword';
 import SetupShop from './pages/SetupShop';
 import ResetPassword from './pages/ResetPassword';
+import Cart from './pages/Cart';
+import Saved from './pages/Saved';
+import Account from './pages/Account';
+import Contact from './pages/Contact';
 
 /** Sign-in and account pages show only the logo: no menu, no other options. */
 const AUTH_PAGES = ['/signin', '/signup', '/setup', '/verify-mobile', '/forgot-password', '/reset-password'];
 
 export default function App() {
   const { pathname } = useLocation();
-  useReveal();
   useScrolled();
-  if (!isConfigured) return <NotConfigured />;
+  useEffect(() => {
+    void window.scrollTo(0, 0);
+  }, [pathname]);
   const authPage = AUTH_PAGES.includes(pathname);
+  useEffect(() => {
+    document.documentElement.classList.toggle('auth-page', authPage);
+  }, [authPage]);
+  if (!isConfigured) return <NotConfigured />;
   return (
     <>
       <a href="#main" className="skip-link">
@@ -38,6 +61,10 @@ export default function App() {
           <Route path="/list" element={<NeedShop>{(shop) => <ListStock shop={shop} />}</NeedShop>} />
           <Route path="/ask" element={<NeedShop>{(shop) => <AskForStock shop={shop} />}</NeedShop>} />
           <Route path="/deals" element={<NeedShop>{(shop) => <MyDeals shop={shop} />}</NeedShop>} />
+          <Route path="/cart" element={<NeedShop>{(shop) => <Cart shop={shop} />}</NeedShop>} />
+          <Route path="/saved" element={<NeedShop>{() => <Saved />}</NeedShop>} />
+          <Route path="/account" element={<NeedShop>{(shop) => <Account shop={shop} />}</NeedShop>} />
+          <Route path="/contact" element={<Contact />} />
           <Route path="/signin" element={<SignIn />} />
           <Route path="/signup" element={<SignUp />} />
           <Route path="/setup" element={<SetupShop />} />
@@ -47,7 +74,7 @@ export default function App() {
           <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
         </Routes>
       </main>
-      {!authPage && <footer className="container footer">StockLoop · Payment happens offline at pickup. StockLoop never takes money.</footer>}
+      {!authPage && <Footer />}
     </>
   );
 }
@@ -64,17 +91,22 @@ function AuthHeader() {
   );
 }
 
-const MENU = [
-  { to: '/', label: 'Find Stock', icon: '🔍', end: true },
-  { to: '/list', label: 'List Extra Stock', icon: '📦' },
-  { to: '/ask', label: 'Ask for Stock', icon: '📝' },
-  { to: '/deals', label: 'My Deals', icon: '🤝' },
+const MENU: { to: string; label: string; Icon: typeof SearchIcon; end?: boolean }[] = [
+  { to: '/', label: 'Find Stock', Icon: SearchIcon, end: true },
+  { to: '/list', label: 'List Extra Stock', Icon: BoxIcon },
+  { to: '/ask', label: 'Ask for Stock', Icon: ListIcon },
+  { to: '/deals', label: 'My Deals', Icon: DealsIcon },
 ];
 
+function initial(name: string | undefined) {
+  return (name ?? '').trim().charAt(0).toUpperCase() || 'S';
+}
+
 function Header() {
-  const { session, shop, signOut, loading } = useSession();
+  const { session, loading } = useSession();
+  const { cartCount, saved } = useBasket();
   const [open, setOpen] = useState(false);
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   const menuButton = useRef<HTMLButtonElement>(null);
 
   const closeMenu = useCallback(() => {
@@ -82,13 +114,25 @@ function Header() {
     menuButton.current?.focus();
   }, []);
 
-  // Close the side menu when the page changes.
-  useEffect(() => setOpen(false), [pathname, search]);
+  // Close the side menu when the page changes (not when the area in the address changes,
+  // which happens by itself when your location is found).
+  useEffect(() => setOpen(false), [pathname]);
 
   return (
     <>
       <header className="site-header">
         <div className="container header-inner">
+          <button
+            ref={menuButton}
+            type="button"
+            className="menu-btn"
+            aria-label="Open menu"
+            aria-expanded={open}
+            aria-controls="side-menu"
+            onClick={() => setOpen(true)}
+          >
+            <span className="burger" aria-hidden="true" />
+          </button>
           <Link to="/" className="brand" aria-label="StockLoop home">
             <Logo />
           </Link>
@@ -99,23 +143,22 @@ function Header() {
               </NavLink>
             ))}
           </nav>
-          <div className="account" aria-live="polite">
+          <div className="account">
             {loading ? null : session ? (
               <>
-                <span className="signed-in" data-testid="signed-in-shop" title={shop ? `Signed in as ${shop.name}` : undefined}>
-                  <span aria-hidden="true">🏪 </span>
-                  {shop ? (
-                    <>
-                      <span className="signed-in-label">Signed in as </span>
-                      <strong>{shop.name}</strong>
-                    </>
-                  ) : (
-                    <Link to="/setup">Create your account</Link>
+                <NavLink to="/saved" className="head-icon wide-only" aria-label={`Saved items${saved.length ? `, ${saved.length}` : ''}`}>
+                  <HeartIcon size={22} />
+                  {saved.length > 0 && <span className="badge-dot">{saved.length}</span>}
+                </NavLink>
+                <NavLink to="/cart" className="head-icon" aria-label={`Cart${cartCount ? `, ${cartCount} items` : ''}`} data-testid="cart-link">
+                  <CartIcon size={22} />
+                  {cartCount > 0 && (
+                    <span className="badge-dot" key={cartCount}>
+                      {cartCount}
+                    </span>
                   )}
-                </span>
-                <button type="button" className="btn btn-ghost btn-small wide-only" onClick={() => void signOut()}>
-                  Sign out
-                </button>
+                </NavLink>
+                <AccountMenu />
               </>
             ) : (
               <span className="header-actions">
@@ -127,17 +170,6 @@ function Header() {
                 </Link>
               </span>
             )}
-            <button
-              ref={menuButton}
-              type="button"
-              className="menu-btn"
-              aria-label="Open menu"
-              aria-expanded={open}
-              aria-controls="side-menu"
-              onClick={() => setOpen(true)}
-            >
-              <span className="burger" aria-hidden="true" />
-            </button>
           </div>
         </div>
       </header>
@@ -146,9 +178,107 @@ function Header() {
   );
 }
 
+/** The account button at the top right and its menu, like a shopping site's "Hello, name" menu. */
+function AccountMenu() {
+  const { shop, signOut } = useSession();
+  const { cartCount, saved } = useBasket();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (!shop)
+    return (
+      <Link className="btn btn-primary btn-small" to="/setup" data-testid="signed-in-shop">
+        Finish your account
+      </Link>
+    );
+
+  return (
+    <div className="acct" ref={box}>
+      <button
+        type="button"
+        className="acct-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        data-testid="signed-in-shop"
+        title={`Signed in as ${shop.name}`}
+      >
+        <span className="avatar" aria-hidden="true">
+          {initial(shop.name)}
+        </span>
+        <span className="acct-text">
+          <span className="signed-in-label">Signed in as</span>
+          <strong>{shop.name}</strong>
+        </span>
+        <ChevronDownIcon size={16} className="acct-chev" />
+      </button>
+      {open && (
+        <div className="acct-menu" role="menu" aria-label="Account">
+          <div className="acct-menu-head">
+            <span className="avatar" aria-hidden="true">
+              {initial(shop.name)}
+            </span>
+            <span>
+              <strong>{shop.name}</strong>
+              <span className="muted small">Your business account</span>
+            </span>
+          </div>
+          <Link role="menuitem" to="/account">
+            <UserIcon size={18} /> My account
+          </Link>
+          <Link role="menuitem" to="/deals">
+            <DealsIcon size={18} /> My Deals
+          </Link>
+          <Link role="menuitem" to="/cart">
+            <CartIcon size={18} /> Cart{cartCount ? ` (${cartCount})` : ''}
+          </Link>
+          <Link role="menuitem" to="/saved">
+            <HeartIcon size={18} /> Saved items{saved.length ? ` (${saved.length})` : ''}
+          </Link>
+          <Link role="menuitem" to="/list">
+            <BoxIcon size={18} /> My listings
+          </Link>
+          <Link role="menuitem" to="/contact">
+            <MailIcon size={18} /> Contact us
+          </Link>
+          <button
+            type="button"
+            role="menuitem"
+            className="acct-signout"
+            onClick={async () => {
+              setOpen(false);
+              navigate('/');
+              await signOut();
+            }}
+          >
+            <LogoutIcon size={18} /> Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Phone and tablet menu: slides in from the side. */
 function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { session, shop, signOut } = useSession();
+  const { cartCount, saved } = useBasket();
+  const navigate = useNavigate();
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -163,6 +293,14 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
     };
   }, [open, onClose]);
 
+  const extra: { to: string; label: string; Icon: typeof CartIcon; end?: boolean }[] = session
+    ? [
+        { to: '/cart', label: `Cart${cartCount ? ` (${cartCount})` : ''}`, Icon: CartIcon },
+        { to: '/saved', label: `Saved items${saved.length ? ` (${saved.length})` : ''}`, Icon: HeartIcon },
+        { to: '/account', label: 'My account', Icon: UserIcon },
+      ]
+    : [];
+
   return (
     <div className={`drawer${open ? ' open' : ''}`} id="side-menu" inert={!open}>
       <div className="drawer-backdrop" onClick={onClose} />
@@ -170,37 +308,44 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
         <div className="drawer-head">
           <Logo tagline={false} />
           <button type="button" className="drawer-close" aria-label="Close menu" onClick={onClose}>
-            ✕
+            <CloseIcon size={20} />
           </button>
         </div>
         {session && shop && (
-          <p className="drawer-shop">
-            <span aria-hidden="true">🏪</span>
+          <Link to="/account" className="drawer-shop" onClick={onClose}>
+            <span className="avatar" aria-hidden="true">
+              {initial(shop.name)}
+            </span>
             <span>
               <span className="muted small">Signed in as</span>
               <strong>{shop.name}</strong>
             </span>
-          </p>
+          </Link>
         )}
         <nav aria-label="Menu" className="drawer-nav">
-          {MENU.map((m) => (
+          {[...MENU, ...extra].map((m) => (
             <NavLink key={m.to} to={m.to} end={m.end} onClick={onClose}>
-              <span className="drawer-icon" aria-hidden="true">{m.icon}</span>
+              <m.Icon size={20} className="drawer-icon" />
               {m.label}
             </NavLink>
           ))}
+          <NavLink to="/contact" onClick={onClose}>
+            <MailIcon size={20} className="drawer-icon" />
+            Contact us
+          </NavLink>
         </nav>
         <div className="drawer-foot">
           {session ? (
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => {
+              onClick={async () => {
                 onClose();
-                void signOut();
+                navigate('/');
+                await signOut();
               }}
             >
-              Sign out
+              <LogoutIcon size={18} /> Sign out
             </button>
           ) : (
             <>
@@ -216,6 +361,39 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function Footer() {
+  const year = new Date().getFullYear();
+  return (
+    <footer className="site-footer">
+      <div className="container footer-grid">
+        <div className="footer-brand">
+          <Logo />
+          <p className="muted small">Nearby shops buy, sell and swap extra stock. Pick it up the same day and pay the seller at pickup.</p>
+        </div>
+        <nav aria-label="Shop">
+          <h2>Shop</h2>
+          <Link to="/">Find Stock</Link>
+          <Link to="/list">List Extra Stock</Link>
+          <Link to="/ask">Ask for Stock</Link>
+        </nav>
+        <nav aria-label="Your account">
+          <h2>Your account</h2>
+          <Link to="/account">My account</Link>
+          <Link to="/deals">My Deals</Link>
+          <Link to="/cart">Cart</Link>
+          <Link to="/saved">Saved items</Link>
+        </nav>
+        <nav aria-label="Help">
+          <h2>Help</h2>
+          <Link to="/contact">Contact us</Link>
+          <span className="muted small">Payment happens offline at pickup. StockLoop never takes money.</span>
+        </nav>
+      </div>
+      <div className="container footer-bottom muted small">© {year} StockLoop</div>
+    </footer>
   );
 }
 

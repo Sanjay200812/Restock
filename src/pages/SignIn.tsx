@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { ConfirmationResult } from 'firebase/auth';
+import { confirmPhoneCode, firebaseEnabled, friendlyFirebaseError, sendPhoneCode } from '../lib/firebase';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { accountStatus } from '../lib/api';
@@ -32,6 +34,7 @@ export default function SignIn() {
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
+  const confirmation = useRef<ConfirmationResult | null>(null);
   const [info, setInfo] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   // Supabase puts an error in the address bar if a Google sign-in or an email link failed.
   const [error, setError] = useState<string | null>(() => {
@@ -113,6 +116,14 @@ export default function SignIn() {
       if (status === 'none') {
         return navigate('/signup', { state: { phone, notice: `No account uses ${formatMobile(phone)} yet. Create your account below.` } });
       }
+      if (firebaseEnabled) {
+        // Firebase sends the SMS; the code proves the number, so it also works for numbers not yet verified.
+        confirmation.current = await sendPhoneCode(phone, 'recaptcha-slot');
+        setCodeSentTo(phone);
+        setCode('');
+        setInfo(`We sent a 6-digit code by SMS to ${formatMobile(phone)}.`);
+        return;
+      }
       if (status === 'unverified') {
         return setError('This number is on an account but is not verified for SMS sign-in yet. Sign in with your email and password, then verify your number.');
       }
@@ -123,7 +134,7 @@ export default function SignIn() {
       setCode('');
       setInfo(`We sent a code by SMS to ${formatMobile(phone)}.`);
     } catch (err) {
-      setError(friendlyAuthError(err));
+      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
     } finally {
       setBusy(null);
     }
@@ -137,12 +148,19 @@ export default function SignIn() {
     if (!/^\d{4,10}$/.test(token)) return setError('Enter the code from the SMS.');
     setBusy('verify');
     try {
+      if (firebaseEnabled && confirmation.current) {
+        const result = await confirmPhoneCode(confirmation.current, token);
+        if (result.status === 'new') {
+          return navigate('/signup', { state: { phone: codeSentTo, notice: `${formatMobile(codeSentTo)} is verified. Create your account below.` } });
+        }
+        return; // Signed in: this page now sends you on.
+      }
       const { error } = await db().auth.verifyOtp({ phone: codeSentTo, token, type: 'sms' });
       if (error) throw error;
       // Signed in: this page now sends you on.
     } catch (err) {
       setInfo(null);
-      setError(friendlyAuthError(err));
+      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
     } finally {
       setBusy(null);
     }
@@ -221,6 +239,7 @@ export default function SignIn() {
           <span>or</span>
         </p>
         <GoogleButton onError={(m) => { setInfo(null); setError(m); }} disabled={busy !== null} />
+        <div id="recaptcha-slot" />
       </div>
       <p>
         New to StockLoop? <Link to="/signup">Create account</Link>

@@ -13,6 +13,8 @@ create table if not exists auth.users (
   phone text unique,
   encrypted_password text
 );
+alter table auth.users add column if not exists phone_confirmed_at timestamptz;
+alter table auth.users add column if not exists created_at timestamptz not null default now();
 
 -- Same behaviour as Supabase's auth.uid(): reads the JWT "sub" claim.
 create or replace function auth.uid() returns uuid language sql stable as $$

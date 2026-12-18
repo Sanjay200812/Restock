@@ -1,20 +1,39 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getAreas, getCategories, getMyListings, getShop, getShopInventory, getShopWants, getStoresInArea, offerSwap, placeOrder } from '../lib/api';
+import {
+  getAreas,
+  getCategories,
+  getMyListings,
+  getShop,
+  getShopInventory,
+  getShopWants,
+  getStoresInArea,
+  offerSwap,
+  placeOrder,
+  type StoreSummary,
+} from '../lib/api';
 import { conditionLabels, formatDateTime, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
-import { detectPosition, nearestArea, rememberArea, rememberedArea } from '../lib/location';
+import { detectPosition, distanceKm, nearestArea, rememberArea, rememberedArea } from '../lib/location';
 import { lookFor, storeLook } from '../lib/look';
 import { useSession } from '../lib/session';
 import type { Area, Category, Listing, Shop } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Field, Loading, Modal, SuccessNote } from '../components/ui';
+import { ArrowRightIcon, CartIcon, ChevronDownIcon, ChevronLeftIcon, CrosshairIcon, HeartIcon, PinIcon, SearchIcon } from '../components/Icons';
+import { useBasket } from '../lib/basket';
+import { StockAssistant } from '../components/StockAssistant';
 
-type Locating = { state: 'idle' | 'busy' } | { state: 'found'; area: Area; km: number } | { state: 'failed'; reason: string };
+type Here = { lat: number; lng: number };
+type Locating =
+  | { state: 'idle' }
+  | { state: 'busy' }
+  | { state: 'found'; area: Area; km: number }
+  | { state: 'failed'; reason: string };
 
 /**
- * Home: where are you? → stores in that area → a store's stock and what it wants.
- * The area comes from the address bar, else the visitor's location (asked once,
- * compared with town centres in the browser), else the last area chosen.
+ * Home, laid out like a shopping app: your area at the top (found from your
+ * location, or chosen in "Choose your area"), then search and stores, then a
+ * store's stock and what it wants. The location never leaves the browser.
  */
 export default function FindStock() {
   const [params, setParams] = useSearchParams();
@@ -23,142 +42,341 @@ export default function FindStock() {
   const areas = useAsync(getAreas, []);
   const categories = useAsync(getCategories, []);
   const [locating, setLocating] = useState<Locating>({ state: 'idle' });
+  const [here, setHere] = useState<Here | null>(null);
+  const [picking, setPicking] = useState(false);
   const { loading, session } = useSession();
-
-  const setArea = (id: string) => {
-    if (id) rememberArea(id);
-    setParams(id ? { area: id } : {});
-  };
-  const setShop = (id: string) => setParams(id ? { area: areaId, shop: id } : { area: areaId });
   const area = areas.data?.find((a) => a.id === areaId);
 
-  async function locate(list: Area[]) {
+  const setArea = (id: string) => {
+    rememberArea(id);
+    setParams({ area: id });
+  };
+  const openShop = (id: string, q?: string) => setParams(q ? { area: areaId, shop: id, q } : { area: areaId, shop: id });
+
+  async function locate(list: Area[], fallback: boolean) {
     setLocating({ state: 'busy' });
     try {
-      const here = await detectPosition();
-      const near = nearestArea(list, here);
+      const pos = await detectPosition();
+      const near = nearestArea(list, pos);
       if (!near) throw new Error('No areas have a map position yet.');
+      setHere(pos);
       setLocating({ state: 'found', area: near.area, km: near.km });
       setArea(near.area.id);
+      setPicking(false);
     } catch (e) {
-      const reason = e instanceof Error ? e.message : 'Your location is not available right now.';
-      setLocating({ state: 'failed', reason });
-      // Fall back to the area chosen last time, if any.
+      setLocating({ state: 'failed', reason: e instanceof Error ? e.message : 'Your location is not available right now.' });
       const last = rememberedArea();
-      if (last && list.some((a) => a.id === last)) setParams({ area: last });
+      if (fallback && last && list.some((a) => a.id === last)) setParams({ area: last });
     }
   }
 
-  // First visit with no area chosen: try the visitor's location once.
+  // First visit with no area in the address: try the visitor's location once.
   useEffect(() => {
     if (!areas.data || areaId || locating.state !== 'idle') return;
-    void locate(areas.data);
+    void locate(areas.data, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areas.data]);
 
-  return (
-    <section aria-labelledby="find-title" className="home">
-      <div className={`hero${shopId ? ' hero-mini' : areaId ? ' hero-compact' : ''}`}>
-        <GoodsBackdrop />
-        <div className="hero-copy" hidden={Boolean(shopId)}>
-          <p className="eyebrow">Kirana stores · bakeries · cafes · suppliers</p>
-          <h1 id="find-title">
-            Find Stock <span className="hero-accent">from shops near you</span>
-          </h1>
-          <p className="lead">Buy, sell or swap extra stock with stores in your area. Pick it up today and pay the seller at pickup.</p>
-          {!loading && !session && (
-            <p className="actions hero-actions">
-              <Link className="btn btn-primary" to="/signup">Get started</Link>
-              <Link className="btn btn-glass" to="/signin">I have an account</Link>
-            </p>
-          )}
-        </div>
+  const status =
+    locating.state === 'busy'
+      ? 'Finding your location…'
+      : locating.state === 'found' && locating.area.id === areaId
+        ? `You're near ${locating.area.name}${locating.km >= 1 ? ` · about ${Math.round(locating.km)} km away` : ''}`
+        : area
+          ? 'Chosen by you'
+          : '';
 
-        <div className="where card-glass" aria-labelledby="where-title">
-          <h2 id="where-title" className="where-title">
-            <span aria-hidden="true">📍 </span>
-            {area ? <>Your area: <strong>{area.name}</strong></> : 'Where are you?'}
-          </h2>
-          <p className="where-status" role="status" data-testid="location-status">
-            {locating.state === 'busy' && 'Finding your location…'}
-            {locating.state === 'found' &&
-              `You're near ${locating.area.name}${locating.km >= 1 ? ` (about ${Math.round(locating.km)} km from the centre)` : ''}.`}
-            {locating.state === 'failed' && `${locating.reason} Choose your area below.`}
-            {locating.state === 'idle' && (areaId ? 'Showing the area you chose.' : 'Choose your area below.')}
+  return (
+    <section className="home" aria-labelledby="find-title">
+      <div className="home-top">
+        <h1 id="find-title" className={areaId ? 'sr-only' : 'home-title'}>
+          Find Stock {area ? `in ${area.name}` : 'from shops near you'}
+        </h1>
+        <div className="location-bar">
+          <button type="button" className="location-btn" onClick={() => setPicking(true)} aria-haspopup="dialog">
+            <PinIcon className="location-pin" />
+            <span className="location-text">
+              <span className="location-label">Your area</span>
+              <strong>{area?.name ?? (areas.loading ? 'Loading…' : 'Choose area')}</strong>
+            </span>
+            <ChevronDownIcon size={18} />
+          </button>
+          <p className="location-status" role="status" data-testid="location-status">
+            {status}
           </p>
-          {areas.loading ? (
-            <Loading label="Loading areas…" />
-          ) : (
-            <div className="area-chips" role="group" aria-label="Choose an area" data-count={areas.data?.length ?? 0}>
-              {areas.data?.map((a) => (
-                <button key={a.id} type="button" className={`chip${a.id === areaId ? ' on' : ''}`} aria-pressed={a.id === areaId} onClick={() => { setLocating({ state: 'idle' }); setArea(a.id); }}>
-                  {a.name}
-                </button>
-              ))}
-              <button type="button" className="chip chip-locate" onClick={() => areas.data && void locate(areas.data)} disabled={locating.state === 'busy'}>
-                <span aria-hidden="true">🎯 </span>
-                {locating.state === 'busy' ? 'Locating…' : 'Use my location'}
-              </button>
-            </div>
-          )}
-          <ErrorNote>{areas.error}</ErrorNote>
         </div>
       </div>
+      <ErrorNote>{areas.error}</ErrorNote>
 
-      <ol className="flow" aria-label="Steps">
-        <li className={areaId ? 'done' : 'current'}>1. Area{area ? `: ${area.name}` : ''}</li>
-        <li className={shopId ? 'done' : areaId ? 'current' : ''}>2. Store</li>
-        <li className={shopId ? 'current' : ''}>3. Stock &amp; wants</li>
-      </ol>
-
-      {areaId && !shopId && <StoreGrid areaId={areaId} areaName={area?.name ?? ''} onPick={setShop} />}
-      {areaId && shopId && (
-        <Inventory areaId={areaId} areaName={area?.name ?? ''} shopId={shopId} categories={categories.data ?? []} onBack={() => setShop('')} />
+      {!areaId && !areas.loading && (
+        <Welcome
+          busy={locating.state === 'busy'}
+          failed={locating.state === 'failed' ? locating.reason : null}
+          onLocate={() => areas.data && void locate(areas.data, false)}
+          onChoose={() => setPicking(true)}
+        />
       )}
-      {!areaId && !areas.loading && <HowItWorks />}
+      {areaId && !shopId && <AreaHome key={areaId} areaId={areaId} areaName={area?.name ?? ''} categories={categories.data ?? []} onOpen={openShop} />}
+      {areaId && shopId && (
+        <Inventory
+          key={shopId}
+          areaId={areaId}
+          areaName={area?.name ?? ''}
+          shopId={shopId}
+          initialSearch={params.get('q') ?? ''}
+          categories={categories.data ?? []}
+          onBack={() => setParams({ area: areaId })}
+        />
+      )}
+
+      {!loading && !session && (
+        <aside className="join-banner" aria-label="For shop owners">
+          <div>
+            <strong>Run a shop with extra stock?</strong>
+            <span>List it for nearby shops in a few minutes. Buyers pay you at pickup.</span>
+          </div>
+          <div className="join-actions">
+            <Link className="btn btn-primary" to="/signup">
+              Get started
+            </Link>
+            <Link className="btn btn-ghost" to="/signin">
+              Sign in
+            </Link>
+          </div>
+        </aside>
+      )}
+
+      {picking && areas.data && (
+        <Modal title="Choose your area" onClose={() => setPicking(false)}>
+          <AreaPicker
+            areas={areas.data}
+            currentId={areaId}
+            here={here}
+            busy={locating.state === 'busy'}
+            failed={locating.state === 'failed' ? locating.reason : null}
+            onLocate={() => void locate(areas.data!, false)}
+            onPick={(id) => {
+              setLocating({ state: 'idle' });
+              setArea(id);
+              setPicking(false);
+            }}
+          />
+        </Modal>
+      )}
     </section>
   );
 }
 
-/** Floating goods drifting behind the hero. Decorative only. */
-function GoodsBackdrop() {
-  const goods = ['🌾', '🫙', '📦', '🌶️', '☕', '🍪', '🧼', '🥤', '🧂', '🛒', '🍚', '🥜'];
+function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: string | null; onLocate: () => void; onChoose: () => void }) {
   return (
-    <div className="goods-backdrop" aria-hidden="true">
-      {goods.map((g, i) => (
-        <span key={i} className="float-good" style={{ ['--i' as string]: i }}>
-          {g}
-        </span>
-      ))}
+    <div className="welcome rise">
+      <p className="welcome-lead">
+        Kirana stores, bakeries, cafes and suppliers near you list the stock they have spare. Order it, pick it up the same day and pay the
+        seller at pickup.
+      </p>
+      <div className="welcome-actions">
+        <button type="button" className="btn btn-primary btn-lg" onClick={onLocate} disabled={busy}>
+          <CrosshairIcon size={18} />
+          {busy ? 'Finding your location…' : 'Use my current location'}
+        </button>
+        <button type="button" className="btn btn-ghost btn-lg" onClick={onChoose}>
+          <SearchIcon size={18} />
+          Search for your area
+        </button>
+      </div>
+      {failed && <p className="welcome-note">{failed} Search for your area instead.</p>}
+      <ol className="how">
+        <li>
+          <span className="how-num">1</span>
+          <strong>Choose your area</strong>
+          <span>Guntur, Narasaraopet, Chilakaluripet or Mothadaka.</span>
+        </li>
+        <li>
+          <span className="how-num">2</span>
+          <strong>Open a store</strong>
+          <span>See its stock, prices, pickup times and what it needs.</span>
+        </li>
+        <li>
+          <span className="how-num">3</span>
+          <strong>Order or swap</strong>
+          <span>The seller holds it for you. Pay at pickup.</span>
+        </li>
+      </ol>
     </div>
   );
 }
 
-function HowItWorks() {
-  const steps = [
-    ['📍', 'Choose your area', 'We find stores near you, or pick a town yourself.'],
-    ['🏪', 'Open a store', 'See its extra stock, prices and what it is looking for.'],
-    ['🤝', 'Order or swap', 'The seller holds it for you. Pay at pickup.'],
-  ];
+/** "Choose your area": search box, current location, and the list of areas. */
+function AreaPicker({
+  areas,
+  currentId,
+  here,
+  busy,
+  failed,
+  onLocate,
+  onPick,
+}: {
+  areas: Area[];
+  currentId: string;
+  here: Here | null;
+  busy: boolean;
+  failed: string | null;
+  onLocate: () => void;
+  onPick: (id: string) => void;
+}) {
+  const [q, setQ] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+  const shown = areas
+    .filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .map((a) => ({
+      a,
+      km: here && a.latitude != null && a.longitude != null ? distanceKm(here, { lat: a.latitude, lng: a.longitude }) : null,
+    }))
+    .sort((x, y) => (x.km ?? 0) - (y.km ?? 0) || x.a.name.localeCompare(y.a.name));
   return (
-    <ul className="how">
-      {steps.map(([icon, title, text], i) => (
-        <li key={title} className="how-step reveal" style={{ ['--d' as string]: i }}>
-          <span className="how-icon" aria-hidden="true">{icon}</span>
-          <strong>{title}</strong>
-          <span className="muted">{text}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="picker">
+      <label className="search-box">
+        <SearchIcon size={18} />
+        <span className="sr-only">Search for your area</span>
+        <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for your area" />
+      </label>
+      <button type="button" className="picker-locate" onClick={onLocate} disabled={busy}>
+        <CrosshairIcon size={18} />
+        <span>
+          <strong>{busy ? 'Finding your location…' : 'Use my current location'}</strong>
+          <span className="muted small">{failed ?? 'Picks the nearest area for you'}</span>
+        </span>
+      </button>
+      <ul className="picker-list" aria-label="Areas">
+        {shown.map(({ a, km }) => (
+          <li key={a.id}>
+            <button type="button" className={`picker-item${a.id === currentId ? ' on' : ''}`} aria-current={a.id === currentId || undefined} onClick={() => onPick(a.id)}>
+              <PinIcon size={18} />
+              <span className="picker-name">{a.name}</span>
+              {km !== null && <span className="muted small">{km < 1 ? 'Here' : `${Math.round(km)} km`}</span>}
+            </button>
+          </li>
+        ))}
+        {!shown.length && <li className="muted picker-empty">No area called “{q}” yet.</li>}
+      </ul>
+    </div>
   );
 }
 
-function StoreGrid({ areaId, areaName, onPick }: { areaId: string; areaName: string; onPick: (id: string) => void }) {
+/** An area: search across its stores, filter by category, and the store list. */
+function AreaHome({
+  areaId,
+  areaName,
+  categories,
+  onOpen,
+}: {
+  areaId: string;
+  areaName: string;
+  categories: Category[];
+  onOpen: (shopId: string, q?: string) => void;
+}) {
   const { session } = useSession();
   const stores = useAsync(() => getStoresInArea(areaId, Boolean(session)), [areaId, Boolean(session)]);
-  if (stores.loading) return <SkeletonGrid />;
-  if (stores.error) return <ErrorNote>{stores.error}</ErrorNote>;
-  if (!stores.data?.length)
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('');
+  const list = stores.data ?? [];
+  const used = categories.filter((c) => list.some((s) => s.items.some((i) => i.category === c.slug)));
+  const query = q.trim().toLowerCase();
+  const filtering = Boolean(query || cat);
+  const matches = useMemo(
+    () =>
+      list
+        .flatMap((s) => s.items.map((i) => ({ i, s })))
+        .filter(({ i }) => (!cat || i.category === cat) && (!query || i.name.toLowerCase().includes(query)))
+        .sort((x, y) => x.i.name.localeCompare(y.i.name) || x.i.price_per_unit - y.i.price_per_unit),
+    [list, query, cat],
+  );
+
+  return (
+    <div>
+      <div className="area-tools">
+        <label className="search-box search-main">
+          <SearchIcon size={20} />
+          <span className="sr-only">Search items in {areaName}</span>
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search rice, oil, soap… in ${areaName}`} />
+        </label>
+        <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} />
+      </div>
+      {used.length > 0 && (
+        <div className="cat-row" role="group" aria-label="Categories">
+          <button type="button" className={`cat${!cat ? ' on' : ''}`} aria-pressed={!cat} onClick={() => setCat('')}>
+            All
+          </button>
+          {used.map((c) => (
+            <button key={c.slug} type="button" className={`cat${cat === c.slug ? ' on' : ''}`} aria-pressed={cat === c.slug} onClick={() => setCat(cat === c.slug ? '' : c.slug)}>
+              <span className="cat-dot" style={{ background: lookFor(c.slug).tint }} aria-hidden="true" />
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {stores.loading ? (
+        <SkeletonGrid />
+      ) : stores.error ? (
+        <ErrorNote>{stores.error}</ErrorNote>
+      ) : filtering ? (
+        <ItemResults matches={matches} query={q.trim()} areaName={areaName} onOpen={onOpen} />
+      ) : (
+        <StoreGrid stores={list} areaName={areaName} onOpen={onOpen} />
+      )}
+    </div>
+  );
+}
+
+function ItemResults({
+  matches,
+  query,
+  areaName,
+  onOpen,
+}: {
+  matches: { i: StoreSummary['items'][number]; s: StoreSummary }[];
+  query: string;
+  areaName: string;
+  onOpen: (shopId: string, q?: string) => void;
+}) {
+  return (
+    <div>
+      <div className="section-head">
+        <h2>{query ? `Results for “${query}”` : 'Items'}</h2>
+        <span className="muted">{plural(matches.length, 'item')}</span>
+      </div>
+      {!matches.length ? (
+        <Empty title={`Nothing like that in ${areaName} right now.`}>
+          <p>Try another word, or ask for it in Ask for Stock so sellers can find you.</p>
+        </Empty>
+      ) : (
+        <ul className="result-list">
+          {matches.map(({ i, s }, n) => (
+            <li key={`${s.shop.id}-${i.name}-${n}`} className="rise" style={{ ['--d' as string]: Math.min(n, 8) }}>
+              <button type="button" className="result" onClick={() => onOpen(s.shop.id, i.name)}>
+                <span className="cat-dot big" style={{ background: lookFor(i.category).tint }} aria-hidden="true" />
+                <span className="result-main">
+                  <strong>{i.name}</strong>
+                  <span className="muted small">{s.shop.name}</span>
+                </span>
+                <span className="result-price">
+                  {formatRupees(i.price_per_unit)}
+                  <span className="muted small"> / {i.unit}</span>
+                </span>
+                <ArrowRightIcon size={18} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function StoreGrid({ stores, areaName, onOpen }: { stores: StoreSummary[]; areaName: string; onOpen: (id: string) => void }) {
+  if (!stores.length)
     return (
       <Empty title={`No stores in ${areaName} yet.`}>
         <p>
@@ -170,27 +388,27 @@ function StoreGrid({ areaId, areaName, onPick }: { areaId: string; areaName: str
     <div>
       <div className="section-head">
         <h2>Stores in {areaName}</h2>
-        <span className="muted">{plural(stores.data.length, 'store')}</span>
+        <span className="muted">{plural(stores.length, 'store')}</span>
       </div>
       <ul className="tile-list store-grid">
-        {stores.data.map(({ shop, itemCount, preview, wantCount }, i) => {
+        {stores.map(({ shop, itemCount, preview, wantCount }, i) => {
           const look = storeLook(shop.business_type);
           return (
-            <li key={shop.id} className="reveal" style={{ ['--d' as string]: i % 6 }}>
-              <button type="button" className="store-card" onClick={() => onPick(shop.id)}>
-                <span className="store-cover" style={{ background: `linear-gradient(135deg, ${look.from}, ${look.to})` }} aria-hidden="true">
-                  <span className="store-icon">{look.icon}</span>
+            <li key={shop.id} className="rise" style={{ ['--d' as string]: Math.min(i, 8) }}>
+              <button type="button" className="store-card" onClick={() => onOpen(shop.id)}>
+                <span className="store-head">
+                  <span className="store-avatar" style={{ background: look.from }} aria-hidden="true">
+                    {shop.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                  <span className="store-title">
+                    <span className="tile-title">{shop.name}</span>
+                    <span className="store-meta">{look.label}</span>
+                  </span>
                 </span>
-                <span className="store-body">
-                  <span className="tile-title">{shop.name}</span>
-                  <span className="store-meta">
-                    {look.label}
-                  </span>
-                  <span className="store-preview">{preview.length ? preview.join(' · ') : 'No stock listed yet'}</span>
-                  <span className="store-stats">
-                    <span className="stat stat-stock">{plural(itemCount, 'item')} in stock</span>
-                    {wantCount !== null && wantCount > 0 && <span className="stat stat-want">Wants {plural(wantCount, 'item')}</span>}
-                  </span>
+                <span className="store-preview">{preview.length ? preview.join(' · ') : 'No stock listed yet'}</span>
+                <span className="store-stats">
+                  <span className="stat stat-stock">{plural(itemCount, 'item')} in stock</span>
+                  {wantCount !== null && wantCount > 0 && <span className="stat stat-want">Needs {plural(wantCount, 'item')}</span>}
                 </span>
               </button>
             </li>
@@ -203,7 +421,7 @@ function StoreGrid({ areaId, areaName, onPick }: { areaId: string; areaName: str
 
 function SkeletonGrid() {
   return (
-    <ul className="tile-list store-grid" aria-label="Loading stores">
+    <ul className="tile-list store-grid" aria-label="Loading">
       {[0, 1, 2].map((i) => (
         <li key={i} className="skeleton" />
       ))}
@@ -215,20 +433,23 @@ function Inventory({
   areaId,
   areaName,
   shopId,
+  initialSearch,
   categories,
   onBack,
 }: {
   areaId: string;
   areaName: string;
   shopId: string;
+  initialSearch: string;
   categories: Category[];
   onBack: () => void;
 }) {
   const { session, shop: myShop } = useSession();
+  const basket = useBasket();
   const items = useAsync(() => getShopInventory(shopId, areaId), [shopId, areaId]);
   const shopName = useAsync(() => getShop(shopId), [shopId]);
   const wants = useAsync(() => (session ? getShopWants(shopId) : Promise.resolve(null)), [shopId, Boolean(session)]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [category, setCategory] = useState('');
   const [ordering, setOrdering] = useState<Listing | null>(null);
   const [swapping, setSwapping] = useState<Listing | null>(null);
@@ -249,27 +470,26 @@ function Inventory({
 
   return (
     <div>
-      <div className="store-banner reveal" style={{ background: `linear-gradient(135deg, ${look.from}, ${look.to})` }}>
-        <span className="store-banner-icon" aria-hidden="true">{look.icon}</span>
+      <button type="button" className="back-link" onClick={onBack}>
+        <ChevronLeftIcon size={18} />
+        All stores in {areaName}
+      </button>
+      <div className="store-banner rise">
+        <span className="store-avatar lg" style={{ background: look.from }} aria-hidden="true">
+          {(seller?.name ?? ' ').trim().charAt(0).toUpperCase()}
+        </span>
         <div>
-          <h2>
-            {seller?.name ?? 'Store'} <span className="banner-area">· {areaName}</span>
-          </h2>
+          <h2>{seller?.name ?? 'Store'}</h2>
           <p className="banner-sub">
-            {look.label}
+            {look.label} · {areaName}
           </p>
         </div>
-        <button type="button" className="btn btn-glass" onClick={onBack}>
-          ← All stores in {areaName}
-        </button>
       </div>
       <SuccessNote>{done}</SuccessNote>
       {isOwnShop && <p className="note">This is your store. Other shops see these items here.</p>}
 
-      <section aria-labelledby="wants-title" className="wants reveal">
-        <h3 id="wants-title">
-          <span aria-hidden="true">🔎 </span>What {seller?.name ?? 'this store'} wants
-        </h3>
+      <section aria-labelledby="wants-title" className="wants">
+        <h3 id="wants-title">What {seller?.name ?? 'this store'} wants</h3>
         {!session ? (
           <p className="muted">
             <Link to="/signin">Sign in</Link> to see what this store is looking for.
@@ -281,11 +501,14 @@ function Inventory({
         ) : (
           <ul className="want-list">
             {wants.data.map((w) => (
-              <li key={w.id} className="want" style={{ ['--tint' as string]: lookFor(w.category).tint }}>
-                <span className="want-icon" aria-hidden="true">{lookFor(w.category).icon}</span>
-                <span>
+              <li key={w.id} className="want">
+                <span className="cat-dot big" style={{ background: lookFor(w.category).tint }} aria-hidden="true" />
+                <span className="want-text">
                   <strong>{w.item_name}</strong>
-                  <span className="muted"> · {plural(w.quantity, w.unit)} · by {formatDateTime(w.needed_by)}</span>
+                  <span className="muted">
+                    {' '}
+                    · {plural(w.quantity, w.unit)} · by {formatDateTime(w.needed_by)}
+                  </span>
                 </span>
                 {!isOwnShop && myShop && (
                   <Link className="btn btn-small btn-secondary" to="/list">
@@ -331,56 +554,75 @@ function Inventory({
       )}
 
       <ul className="item-list goods-grid">
-        {visible.map((l, i) => {
-          const g = lookFor(l.category);
-          return (
-            <li key={l.id} className="card item good-card reveal" data-testid="listing" style={{ ['--tint' as string]: g.tint, ['--d' as string]: i % 6 }}>
-              <span className="good-art" aria-hidden="true">{g.icon}</span>
-              <div className="item-main">
-                <p className="good-cat">{catLabel(l.category)} · {conditionLabels[l.condition]}</p>
-                <h3>{l.name}</h3>
-                <p className="good-price">
-                  {formatRupees(l.price_per_unit)} <span className="muted">per {l.unit}</span>
-                </p>
-                <dl className="facts">
-                  <div>
-                    <dt>Available</dt>
-                    <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : 'Out of stock'}</dd>
-                  </div>
-                  <div>
-                    <dt>Pickup window</dt>
-                    <dd>{l.pickup_window}</dd>
-                  </div>
-                </dl>
-                {l.notes && <p className="item-notes">{l.notes}</p>}
-              </div>
-              <div className="item-actions">
-                {isOwnShop ? (
-                  <span className="muted">Your listing</span>
-                ) : l.quantity_available <= 0 ? (
-                  <span className="muted">Out of stock</span>
-                ) : !session ? (
-                  <Link className="btn btn-primary" to="/signin">
-                    Sign in to order
-                  </Link>
-                ) : !myShop ? (
-                  <Link className="btn btn-primary" to="/setup">
-                    Create your account to order
-                  </Link>
-                ) : (
-                  <>
-                    <button type="button" className="btn btn-primary" onClick={() => setOrdering(l)}>
-                      Order for Pickup
-                    </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => setSwapping(l)}>
-                      Offer Swap
-                    </button>
-                  </>
-                )}
-              </div>
-            </li>
-          );
-        })}
+        {visible.map((l, i) => (
+          <li key={l.id} className="card item good-card rise" data-testid="listing" style={{ ['--tint' as string]: lookFor(l.category).tint, ['--d' as string]: Math.min(i, 8) }}>
+            {session && !isOwnShop && (
+              <button
+                type="button"
+                className={`icon-btn heart good-heart${basket.isSaved(l.id) ? ' on' : ''}`}
+                aria-label={basket.isSaved(l.id) ? `Remove ${l.name} from saved` : `Save ${l.name}`}
+                aria-pressed={basket.isSaved(l.id)}
+                onClick={() => void basket.toggleSaved(l.id, l.name)}
+              >
+                <HeartIcon size={20} filled={basket.isSaved(l.id)} />
+              </button>
+            )}
+            <div className="item-main">
+              <p className="good-cat">
+                <span className="cat-dot" aria-hidden="true" />
+                {catLabel(l.category)} · {conditionLabels[l.condition]}
+              </p>
+              <h3>{l.name}</h3>
+              <p className="good-price">
+                {formatRupees(l.price_per_unit)} <span className="muted">per {l.unit}</span>
+              </p>
+              <dl className="facts">
+                <div>
+                  <dt>Available</dt>
+                  <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : 'Out of stock'}</dd>
+                </div>
+                <div>
+                  <dt>Pickup window</dt>
+                  <dd>{l.pickup_window}</dd>
+                </div>
+              </dl>
+              {l.notes && <p className="item-notes">{l.notes}</p>}
+            </div>
+            <div className="item-actions">
+              {isOwnShop ? (
+                <span className="muted">Your listing</span>
+              ) : l.quantity_available <= 0 ? (
+                <span className="muted">Out of stock</span>
+              ) : !session ? (
+                <Link className="btn btn-primary" to="/signin">
+                  Sign in to order
+                </Link>
+              ) : !myShop ? (
+                <Link className="btn btn-primary" to="/setup">
+                  Create your account to order
+                </Link>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-cart"
+                    onClick={() => void basket.addToCart(l.id, l.name, 1)}
+                    disabled={basket.inCart(l.id) >= l.quantity_available}
+                  >
+                    <CartIcon size={18} />
+                    {basket.inCart(l.id) ? `In cart (${basket.inCart(l.id)}) · Add 1` : 'Add to cart'}
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => setOrdering(l)}>
+                    Order for Pickup
+                  </button>
+                  <button type="button" className="btn btn-link" onClick={() => setSwapping(l)}>
+                    Offer Swap
+                  </button>
+                </>
+              )}
+            </div>
+          </li>
+        ))}
       </ul>
 
       {ordering && (

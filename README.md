@@ -252,3 +252,30 @@ scripts/e2e/           optional browser check
 - **Pilot:** start with packaging shops in one town.
 - **Key metric:** of the orders that sellers accept, how many actually get picked up.
 - Later: shop verification, notifications (SMS or WhatsApp when an order arrives or is accepted), pickup codes, no-show handling (for example, auto-release holds after the pickup window), bulk uploads, online payments, and delivery.
+
+## Shopping features
+
+- **Your area** button at the top: found from your location, or picked in *Choose your area* (search box, area list, *Use my current location*). Once an area is chosen the welcome panel goes away; it only shows when no area is chosen.
+- **Search and categories** across every store in the area, then a store's stock and what it wants.
+- **Saved items** (heart on any item), **Cart** (items from several stores; *Place orders* sends one order per item; pay each store at pickup), **My account** (edit your name and business details, see how you sign in, sign out), **Contact us** (messages are stored in `support_messages`; read them in the Supabase dashboard, Table editor). Migration `0009` adds these; `0010` adds `find_login()` for Firebase sign-in.
+
+## AI stock search (Gemini)
+
+Choose an area and tap **Ask AI for Stock**. Signed-in shops ask in their own words, in English, Telugu or a mix ("nune 5 litres", "10 kg sona masoori rice"). Gemini only turns the question into a search (item, quantity, unit); the stock is then read from StockLoop with the shop's own sign-in. Results show price, stock and **Add to cart**. The assistant cannot place or change orders.
+
+- Server-only variable: `GEMINI_API_KEY` (never with a `VITE_` prefix). Local: `.env.local`. Vercel: Project → Settings → Environment Variables.
+- Model: `gemini-3.5-flash-lite` by default, with `gemini-3.1-flash-lite` as a fallback (each answers in about 2–10 s). `gemini-3.8-flash` was tested and takes minutes per answer, so do not set it as `GEMINI_MODEL`.
+- Only the question text goes to Google. Limit: 8 questions per shop per minute per server instance.
+
+## Firebase sign-in (Google and mobile OTP)
+
+With Firebase set up, *Continue with Google* and the *Mobile number* tab sign in through Firebase, and Supabase stays the database. The browser signs in with Firebase, then `/api/firebase-session` checks the Firebase token against Google's keys and opens the StockLoop session. Without the Firebase settings the app falls back to Supabase's own Google and SMS sign-in.
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → *Add project* (name it StockLoop).
+2. *Build → Authentication → Get started → Sign-in method*: turn on **Google** and **Phone**. SMS for real numbers needs the **Blaze** (pay-as-you-go) plan; add a few *Phone numbers for testing* to try it free.
+3. *Authentication → Settings → Authorized domains*: add `stock-loop.vercel.app` (and `localhost` is there already).
+4. *Project settings → General → Your apps → Web (</>)*: register the app and copy `apiKey`, `authDomain`, `projectId`, `appId` into `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` (these are public web settings).
+5. Supabase → *Project settings → API keys* → copy the **secret** key into the server-only variable `SUPABASE_SECRET_KEY` (Vercel env vars and `.env.local` only; never `VITE_`, never in a commit).
+6. Google's account chooser shows "to continue to *&lt;authDomain&gt;*". To show your own site, set the OAuth consent screen app name to StockLoop (Google Cloud console → APIs & Services → OAuth consent screen) and, optionally, serve Firebase's sign-in helper from your domain (Firebase docs: "Best practices for using signInWithRedirect", option 3) and set `VITE_FIREBASE_AUTH_DOMAIN=stock-loop.vercel.app`.
+7. Redeploy on Vercel.
+

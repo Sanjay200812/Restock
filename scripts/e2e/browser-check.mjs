@@ -96,7 +96,12 @@ async function signIn(page, email) {
   await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Sign in to StockLoop' }).waitFor();
   await google(page, email);
-  await page.getByTestId('signed-in-shop').locator('strong').waitFor();
+  await page.locator('[data-testid="signed-in-shop"][title^="Signed in as "]').waitFor();
+}
+
+/** The account button says "Signed in as <shop>" (as its label; phones show only the initial). */
+async function signedInAs(page, shopName) {
+  await page.locator(`[data-testid="signed-in-shop"][title="Signed in as ${shopName}"]`).waitFor();
 }
 
 /** On phones and tablets the menu and Sign out live in the side menu. */
@@ -111,9 +116,21 @@ async function openSideMenuIfNeeded(page) {
 }
 
 async function signOut(page) {
-  await openSideMenuIfNeeded(page);
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  if (await openSideMenuIfNeeded(page)) await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Sign out' }).click();
+  else {
+    // Desktop: Sign out is in the account menu at the top right.
+    await page.getByTestId('signed-in-shop').click();
+    await page.getByRole('menu', { name: 'Account' }).getByRole('menuitem', { name: 'Sign out' }).click();
+  }
   await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).waitFor();
+}
+
+/** The area button at the top opens "Choose your area"; pick one from the list. */
+async function chooseArea(page, name) {
+  await page.getByRole('button', { name: /Your area/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose your area' });
+  await dialog.getByRole('button', { name: new RegExp('^' + name) }).click();
+  await dialog.waitFor({ state: 'hidden' });
 }
 
 async function openMenu(page, name) {
@@ -136,8 +153,8 @@ async function flow(browser, label, contextOptions, app) {
   // The browser reports a position near Guntur, so the home page opens on Guntur's stores.
   await page.getByTestId('location-status').getByText(/near Guntur/).waitFor();
   await page.getByRole('heading', { name: 'Stores in Guntur' }).waitFor();
-  expect(await page.getByRole('button', { name: 'Guntur', exact: true }).getAttribute('aria-pressed') === 'true', 'location picks the nearest area (Guntur) first');
-  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
+  expect((await page.getByRole('button', { name: /Your area/ }).innerText()).includes('Guntur'), 'location picks the nearest area (Guntur) first');
+  await chooseArea(page, 'Narasaraopet');
   await page.getByRole('heading', { name: 'Stores in Narasaraopet' }).waitFor();
   expect(true, 'the area can also be chosen by hand');
 
@@ -213,7 +230,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
   await shot('0b-verify-mobile');
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signedInAs(page, `Ravi Traders ${label}`);
   expect(true, 'the mobile number is verified and the header shows the new business');
   await signOut(page);
 
@@ -227,7 +244,7 @@ async function flow(browser, label, contextOptions, app) {
   expect((await page.getByLabel('Email').inputValue()) === `nobody-${label}@example.com` && await page.getByText('No account uses').isVisible(), 'an unknown email goes to Create account with the email filled in');
   await toSignIn();
   await signInTab(emailUser, pw);
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signedInAs(page, `Ravi Traders ${label}`);
   expect(true, 'email + password sign-in works');
   await shot('0c-email-signed-in');
   await signOut(page);
@@ -251,7 +268,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
   await shot('0d-sms-code');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signedInAs(page, `Ravi Traders ${label}`);
   expect(true, 'mobile number + SMS code signs in to the existing account');
   await signOut(page);
 
@@ -269,7 +286,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByLabel('Old password').fill(pw);
   await shot('0e-reset-options');
   await page.getByRole('button', { name: 'Change password' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signedInAs(page, `Ravi Traders ${label}`);
   expect(true, 'the password can be changed with the old password');
   await signOut(page);
   await toSignIn();
@@ -284,21 +301,20 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByLabel('New password', { exact: true }).fill(pw + '-3');
   await page.getByLabel('Type it again').fill(pw + '-3');
   await page.getByRole('button', { name: 'Save new password' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signedInAs(page, `Ravi Traders ${label}`);
   await signOut(page);
   await toSignIn();
   await signInTab(emailUser, pw + '-3');
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signedInAs(page, `Ravi Traders ${label}`);
   expect(true, 'the password can be reset with a mobile code, and the new one works');
   await signOut(page);
 
-  // 1d. Continue with Google, new Google account: asked whether to create a StockLoop account.
+  // 1d. Continue with Google, new Google account: the details form opens straight away.
   const googleUser = `lakshmi-${label}@example.com`;
   await toSignIn();
   await google(page, googleUser, 'Lakshmi Devi');
-  await page.getByRole('heading', { name: 'Create your StockLoop account?' }).waitFor();
-  expect(await page.getByText('There is no StockLoop account for').isVisible(), 'a new Google account is asked to create a StockLoop account');
-  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('heading', { name: 'Finish creating your account' }).waitFor();
+  expect((await page.getByRole('heading', { name: 'Create your StockLoop account?' }).count()) === 0, 'a new Google account goes straight to the details form (no extra question)');
   expect((await page.getByLabel('Full name').inputValue()) === 'Lakshmi Devi' && (await page.getByLabel('Email').inputValue()) === googleUser, 'the form is filled in from Google');
   await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
   await page.getByLabel('Password', { exact: true }).fill(pw);
@@ -312,31 +328,31 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   await page.getByRole('heading', { name: 'Verify your mobile number' }).waitFor();
   await page.getByRole('link', { name: 'Skip for now' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
+  await signedInAs(page, `Sattenapalli Stores ${label}`);
   expect(true, 'Google account creation finishes and the header shows the business');
   await signOut(page);
   await toSignIn();
   await google(page, googleUser);
-  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
+  await signedInAs(page, `Sattenapalli Stores ${label}`);
   expect(true, 'Continue with Google signs an existing account straight in');
   await signOut(page);
   await toSignIn();
   await signInTab(googleUser, pw);
-  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
+  await signedInAs(page, `Sattenapalli Stores ${label}`);
   expect(true, 'the Google account can also sign in with the password it chose');
   await signOut(page);
 
   // 1. Buyer: Mothadaka Cafe signs in with Google
   await signIn(page, CAFE);
-  expect((await page.getByTestId('signed-in-shop').innerText()).includes('Mothadaka Cafe'), 'header shows "Signed in as Mothadaka Cafe"');
+  expect(((await page.getByTestId('signed-in-shop').getAttribute('title')) ?? '').includes('Mothadaka Cafe'), 'header shows "Signed in as Mothadaka Cafe"');
 
-  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
+  await chooseArea(page, 'Narasaraopet');
   await page.getByRole('heading', { name: 'Stores in Narasaraopet' }).waitFor();
   const shopsText = await page.locator('.tile-list').innerText();
   expect(shopsText.includes('Palnadu Packaging') && !shopsText.includes('Brodipet'), 'Narasaraopet lists Palnadu Packaging but not the Guntur-only shop');
   await shot('1-shops');
 
-  await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await page.getByRole('main').getByRole('button', { name: /Palnadu Packaging/ }).click();
   await page.getByTestId('listing').first().waitFor();
   const items = await page.getByTestId('listing').allInnerTexts();
   expect(items.length === 1 && items[0].includes('Takeaway boxes') && !items.join().includes('Paper cups'), "shop inventory shows only that shop's Narasaraopet stock (no Guntur paper cups)");
@@ -377,8 +393,8 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByText(/Accepted\. 8 packs of Takeaway boxes is now held/).waitFor();
 
   await openMenu(page, 'Find Stock');
-  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
-  await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await chooseArea(page, 'Narasaraopet');
+  await page.getByRole('main').getByRole('button', { name: /Palnadu Packaging/ }).click();
   await page.getByTestId('available').first().waitFor();
   expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'only 12 packs remain available after accepting');
 
@@ -396,8 +412,8 @@ async function flow(browser, label, contextOptions, app) {
   await shot('7-completed');
 
   await openMenu(page, 'Find Stock');
-  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
-  await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await chooseArea(page, 'Narasaraopet');
+  await page.getByRole('main').getByRole('button', { name: /Palnadu Packaging/ }).click();
   await page.getByTestId('available').first().waitFor();
   expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'still 12 packs after pickup (not subtracted twice)');
 

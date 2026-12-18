@@ -22,11 +22,21 @@ export async function getShop(id: string): Promise<Shop | null> {
   return unwrap(await db().from('shops').select('id, name, area_id, business_type').eq('id', id).maybeSingle());
 }
 
+export interface StoreItem {
+  shop_id: string;
+  name: string;
+  category: string;
+  price_per_unit: number;
+  unit: string;
+}
+
 export interface StoreSummary {
   shop: Shop;
   itemCount: number;
   /** A few item names, for the store card. */
   preview: string[];
+  /** Everything the store has in stock in this area (for search and category filters). */
+  items: StoreItem[];
   /** Open "wanted" requests; null when signed out (only signed-in shops can see them). */
   wantCount: number | null;
 }
@@ -35,13 +45,19 @@ export interface StoreSummary {
 export async function getStoresInArea(areaId: string, signedIn: boolean): Promise<StoreSummary[]> {
   const [shops, items, wants] = await Promise.all([
     db().from('shops').select('id, name, area_id, business_type').eq('area_id', areaId).order('name'),
-    db().from('listings').select('shop_id, name').eq('area_id', areaId).eq('status', 'active').gt('quantity_available', 0).order('name'),
+    db()
+      .from('listings')
+      .select('shop_id, name, category, price_per_unit, unit')
+      .eq('area_id', areaId)
+      .eq('status', 'active')
+      .gt('quantity_available', 0)
+      .order('name'),
     signedIn
       ? db().from('stock_requests').select('shop_id').eq('area_id', areaId).eq('status', 'open')
       : Promise.resolve({ data: null, error: null }),
   ]);
   const shopRows = unwrap(shops) as Shop[];
-  const itemRows = unwrap(items) as { shop_id: string; name: string }[];
+  const itemRows = (unwrap(items) as StoreItem[]).map((i) => ({ ...i, price_per_unit: Number(i.price_per_unit) }));
   const wantRows = (wants.data ?? null) as { shop_id: string }[] | null;
   return shopRows
     .map((shop) => {
@@ -50,6 +66,7 @@ export async function getStoresInArea(areaId: string, signedIn: boolean): Promis
         shop,
         itemCount: mine.length,
         preview: mine.slice(0, 3).map((i) => i.name),
+        items: mine,
         wantCount: wantRows ? wantRows.filter((w) => w.shop_id === shop.id).length : null,
       };
     })
@@ -276,4 +293,108 @@ export async function closeRequest(id: string): Promise<void> {
 
 export async function getMatches(requestId: string): Promise<Listing[]> {
   return unwrap(await db().rpc('matching_listings', { p_request_id: requestId }));
+}
+
+// ------------------------------------------------------ saved items and cart
+
+/** A listing with its shop's name, for the cart and saved pages. */
+export interface ListingWithShop extends Listing {
+  shops: { name: string } | null;
+}
+
+async function listingsByIds(ids: string[]): Promise<ListingWithShop[]> {
+  if (!ids.length) return [];
+  return unwrap(await db().from('listings').select('*, shops(name)').in('id', ids)) as ListingWithShop[];
+}
+
+export async function getSavedIds(): Promise<string[]> {
+  const rows = unwrap(await db().from('saved_items').select('listing_id').order('created_at', { ascending: false })) as { listing_id: string }[];
+  return rows.map((r) => r.listing_id);
+}
+
+export async function setSaved(listingId: string, saved: boolean): Promise<void> {
+  unwrap(await db().rpc('set_saved', { p_listing_id: listingId, p_saved: saved }));
+}
+
+export async function getSavedListings(ids: string[]): Promise<ListingWithShop[]> {
+  const rows = await listingsByIds(ids);
+  return ids.map((id) => rows.find((r) => r.id === id)).filter((r): r is ListingWithShop => Boolean(r));
+}
+
+export interface CartLine {
+  listing_id: string;
+  quantity: number;
+}
+
+export async function getCart(): Promise<CartLine[]> {
+  return unwrap(await db().from('cart_items').select('listing_id, quantity').order('updated_at')) as CartLine[];
+}
+
+export async function setCartQuantity(listingId: string, quantity: number): Promise<void> {
+  unwrap(await db().rpc('set_cart_quantity', { p_listing_id: listingId, p_quantity: quantity }));
+}
+
+export async function getCartListings(ids: string[]): Promise<ListingWithShop[]> {
+  return listingsByIds(ids);
+}
+
+// ----------------------------------------------------------------- account
+
+export interface MyAccount {
+  profile: { full_name: string; phone: string; email: string | null } | null;
+  shop: { id: string; name: string; business_type: string; area_id: string } | null;
+  contact: { pickup_address: string; phone: string; gstin: string | null } | null;
+}
+
+export async function getMyAccount(shopId: string | null): Promise<MyAccount> {
+  const [profile, shop, contact] = await Promise.all([
+    db().from('profiles').select('full_name, phone, email').maybeSingle(),
+    shopId ? db().from('shops').select('id, name, business_type, area_id').eq('id', shopId).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    shopId
+      ? db().from('shop_contacts').select('pickup_address, phone, gstin').eq('shop_id', shopId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  return {
+    profile: unwrap(profile) as MyAccount['profile'],
+    shop: (shop.data ?? null) as MyAccount['shop'],
+    contact: (contact.data ?? null) as MyAccount['contact'],
+  };
+}
+
+export interface AccountUpdate {
+  fullName: string;
+  shopName: string;
+  businessType: string;
+  pickupAddress: string;
+  shopPhone: string;
+  gstin: string;
+}
+
+export async function updateMyAccount(u: AccountUpdate): Promise<void> {
+  unwrap(
+    await db().rpc('update_my_account', {
+      p_full_name: u.fullName,
+      p_shop_name: u.shopName,
+      p_business_type: u.businessType,
+      p_pickup_address: u.pickupAddress,
+      p_shop_phone: u.shopPhone,
+      p_gstin: u.gstin,
+    }),
+  );
+}
+
+// -------------------------------------------------------------- contact us
+
+export type SupportTopic = 'order' | 'account' | 'listing' | 'feedback' | 'other';
+
+export async function sendSupportMessage(m: { name: string; email: string; phone: string; topic: SupportTopic; message: string }): Promise<void> {
+  unwrap(
+    await db().rpc('send_support_message', {
+      p_name: m.name,
+      p_email: m.email,
+      p_phone: m.phone,
+      p_topic: m.topic,
+      p_message: m.message,
+    }),
+  );
 }

@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, ids, Session, TEST_DATABASE_URL, type TestDb } from './harness';
 
@@ -596,6 +597,83 @@ run('StockLoop database rules', () => {
         p_quantity: 1, p_unit: 'pack', p_needed_by: needed,
       });
       expect((await packaging.query('select id from public.matching_listings($1)', [own])).rowCount).toBe(0);
+    });
+  });
+  describe('Saved items, cart, account and Contact us', () => {
+    beforeEach(async () => {
+      await db.admin.query('delete from public.cart_items; delete from public.saved_items; delete from public.support_messages;');
+    });
+
+    it('each person sees and changes only their own saved items', async () => {
+      await cafe.rpc('set_saved', { p_listing_id: ids.boxes, p_saved: true });
+      await cafe.rpc('set_saved', { p_listing_id: ids.boxes, p_saved: true }); // twice is fine
+      expect((await cafe.query('select listing_id from public.saved_items')).rows).toEqual([{ listing_id: ids.boxes }]);
+      expect((await bakery.query('select * from public.saved_items')).rowCount).toBe(0);
+      await expect(anon.rpc('set_saved', { p_listing_id: ids.boxes, p_saved: true })).rejects.toThrow(/permission denied/);
+      await expect(cafe.query(`insert into public.saved_items (user_id, listing_id) values ($1, $2)`, [ids.bakeryUser, ids.straws])).rejects.toThrow(/permission denied/);
+      await cafe.rpc('set_saved', { p_listing_id: ids.boxes, p_saved: false });
+      expect((await cafe.query('select * from public.saved_items')).rowCount).toBe(0);
+    });
+
+    it('the cart checks stock, refuses your own items, and 0 removes a line', async () => {
+      await cafe.rpc('set_cart_quantity', { p_listing_id: ids.boxes, p_quantity: 5 });
+      await cafe.rpc('set_cart_quantity', { p_listing_id: ids.boxes, p_quantity: 8 });
+      expect((await cafe.query('select listing_id, quantity from public.cart_items')).rows).toEqual([{ listing_id: ids.boxes, quantity: 8 }]);
+      await expect(cafe.rpc('set_cart_quantity', { p_listing_id: ids.boxes, p_quantity: 21 })).rejects.toThrow(/Only 20 pack available/);
+      await expect(packaging.rpc('set_cart_quantity', { p_listing_id: ids.boxes, p_quantity: 1 })).rejects.toThrow(/your own listing/);
+      await expect(outsider.rpc('set_cart_quantity', { p_listing_id: ids.boxes, p_quantity: 1 })).rejects.toThrow(/Create your StockLoop account/);
+      expect((await packaging.query('select * from public.cart_items')).rowCount).toBe(0);
+      await cafe.rpc('set_cart_quantity', { p_listing_id: ids.boxes, p_quantity: 0 });
+      expect((await cafe.query('select * from public.cart_items')).rowCount).toBe(0);
+    });
+
+    it('the shop owner can update name and business details, with the same checks as sign-up', async () => {
+      const ok = {
+        p_full_name: 'Palnadu Owner', p_shop_name: 'Palnadu Packaging Co', p_business_type: 'packaging_supplier',
+        p_pickup_address: 'Shop 9, Palnadu Road, Narasaraopet', p_shop_phone: '9848011111', p_gstin: '',
+      };
+      await expect(packaging.rpc('update_my_account', { ...ok, p_shop_name: 'brodipet bake supplies' })).rejects.toThrow(/already exists/);
+      await expect(packaging.rpc('update_my_account', { ...ok, p_shop_phone: '123' })).rejects.toThrow(/shop phone/);
+      await expect(packaging.rpc('update_my_account', { ...ok, p_pickup_address: 'short' })).rejects.toThrow(/full shop address/);
+      await expect(outsider.rpc('update_my_account', ok)).rejects.toThrow(/shop owner/);
+      await expect(anon.rpc('update_my_account', ok)).rejects.toThrow(/permission denied/);
+      await packaging.rpc('update_my_account', ok);
+      expect((await anon.query('select name from public.shops where id = $1', [ids.packaging])).rows[0].name).toBe('Palnadu Packaging Co');
+      const c = (await packaging.query('select pickup_address, phone from public.shop_contacts where shop_id = $1', [ids.packaging])).rows[0];
+      expect(c).toEqual({ pickup_address: 'Shop 9, Palnadu Road, Narasaraopet', phone: '+919848011111' });
+      await db.admin.query(`update public.shops set name = 'Palnadu Packaging' where id = $1`, [ids.packaging]);
+    });
+
+    it('anyone can send a Contact us message, nobody can read them through the API, and floods are limited', async () => {
+      const msg = { p_name: 'Ravi', p_email: 'ravi@example.com', p_phone: '', p_topic: 'order', p_message: 'My order is still waiting for the seller.' };
+      await expect(anon.rpc('send_support_message', { ...msg, p_email: 'nope' })).rejects.toThrow(/valid email/);
+      await expect(anon.rpc('send_support_message', { ...msg, p_message: 'hi' })).rejects.toThrow(/10 to 2000/);
+      await expect(anon.rpc('send_support_message', { ...msg, p_topic: 'spam' })).rejects.toThrow(/what your message is about/);
+      for (let i = 0; i < 5; i++) await anon.rpc('send_support_message', msg);
+      await expect(cafe.rpc('send_support_message', msg)).rejects.toThrow(/several messages/);
+      await expect(anon.query('select * from public.support_messages')).rejects.toThrow(/permission denied/);
+      await expect(cafe.query('select * from public.support_messages')).rejects.toThrow(/permission denied/);
+      expect((await db.admin.query('select count(*)::int as n from public.support_messages')).rows[0].n).toBe(5);
+    });
+  });
+  describe('Firebase sign-in lookup', () => {
+    it('only the server key can look up a login, by email or by the profile / login phone', async () => {
+      await expect(anon.query(`select * from public.find_login('cafe@test.local', null)`)).rejects.toThrow(/permission denied/);
+      await expect(cafe.query(`select * from public.find_login('cafe@test.local', null)`)).rejects.toThrow(/permission denied/);
+      const server = new pg.Client({ connectionString: db.dbUrl });
+      await server.connect();
+      try {
+        await server.query('set role service_role');
+        const byEmail = (await server.query(`select * from public.find_login('CAFE@test.local', null)`)).rows;
+        expect(byEmail).toEqual([{ user_id: ids.cafeUser, email: 'cafe@test.local', phone_verified: false }]);
+        await db.admin.query(`insert into public.profiles (user_id, full_name, phone, email, terms_accepted_at) values ($1, 'Cafe Owner', '+919848000777', 'cafe@test.local', now()) on conflict (user_id) do update set phone = excluded.phone`, [ids.cafeUser]);
+        const byPhone = (await server.query(`select user_id from public.find_login(null, '+919848000777')`)).rows;
+        expect(byPhone).toEqual([{ user_id: ids.cafeUser }]);
+        expect((await server.query(`select * from public.find_login('nobody@test.local', '+919000000000')`)).rowCount).toBe(0);
+      } finally {
+        await server.end();
+        await db.admin.query(`delete from public.profiles where user_id = $1`, [ids.cafeUser]);
+      }
     });
   });
 });

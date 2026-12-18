@@ -1,12 +1,15 @@
 /// <reference types="vitest/config" />
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { DEFAULT_MODELS, stockAssistant } from './api/stock-assistant.ts';
+import { firebaseSession } from './api/firebase-session.ts';
 
 export default defineConfig(({ mode }) => {
   // Load every variable (no prefix filter) so the build can also use the names
-  // the Vercel ↔ Supabase integration creates. Only the two browser-safe values
-  // below are ever copied into the bundle: the project URL and the PUBLISHABLE
-  // key. Secret keys (service_role, secret, JWT secret, Postgres) are never read.
+  // the Vercel ↔ Supabase integration creates. Only browser-safe values are ever
+  // copied into the bundle: the project URL, the PUBLISHABLE key and VITE_FIREBASE_*
+  // (Firebase web config is public by design). Server keys are used only by the
+  // local /api middleware below, never in the bundle.
   const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env };
   const supabaseUrl = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || '';
   const publishableKey =
@@ -16,7 +19,26 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      name: 'stockloop-local-api',
+      configureServer(server) {
+        const handler = stockAssistant({
+          url: supabaseUrl,
+          publishableKey,
+          geminiKey: env.GEMINI_API_KEY || '',
+          model: env.GEMINI_MODEL || DEFAULT_MODELS[0],
+        });
+        server.middlewares.use('/api/stock-assistant', (req, res) => { void handler(req, res); });
+        // Local copy of the /api/firebase-session server function. The secret key stays in this
+        // dev server process (like on Vercel); it is never put in the browser bundle.
+        const firebase = firebaseSession({
+          url: supabaseUrl,
+          secretKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
+          projectId: env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || '',
+        });
+        server.middlewares.use('/api/firebase-session', (req, res) => { void firebase(req, res); });
+      },
+    }],
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(supabaseUrl),
       'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(publishableKey),

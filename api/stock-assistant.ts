@@ -1,0 +1,150 @@
+import { createClient } from '@supabase/supabase-js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+type Config = { url: string; publishableKey: string; geminiKey: string; model: string };
+
+/** Units the stores on StockLoop use. Anything else becomes "" (no unit filter). */
+export const UNITS = ['kg', 'g', 'litre', 'ml', 'pack', 'packet', 'pouch', 'bag', 'box', 'piece', 'bottle', 'tin', 'carton', 'case', 'crate', 'strip', 'dozen', 'loaf'];
+const UNIT_ALIASES: Record<string, string> = {
+  kgs: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', grams: 'g', gram: 'g', gm: 'g', gms: 'g',
+  l: 'litre', ltr: 'litre', liter: 'litre', liters: 'litre', litres: 'litre', millilitre: 'ml', milliliter: 'ml',
+  packs: 'pack', packets: 'packet', pkt: 'packet', pouches: 'pouch', bags: 'bag', boxes: 'box', pieces: 'piece', pcs: 'piece',
+  bottles: 'bottle', tins: 'tin', cartons: 'carton', cases: 'case', crates: 'crate', strips: 'strip', loaves: 'loaf',
+};
+
+export function parseStockIntent(raw: string) {
+  const value: unknown = JSON.parse(raw);
+  if (!value || typeof value !== 'object') throw new Error('Invalid response');
+  const { query, quantity, unit } = value as Record<string, unknown>;
+  if (typeof query !== 'string' || !Number.isInteger(quantity) || Number(quantity) < 1 || Number(quantity) > 100000 || typeof unit !== 'string') {
+    throw new Error('Invalid response');
+  }
+  const u = unit.trim().toLowerCase();
+  const cleanUnit = u === '' ? '' : UNITS.includes(u) ? u : UNIT_ALIASES[u];
+  if (cleanUnit === undefined) throw new Error('Invalid unit');
+  const clean = query.trim().replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (clean.length > 80) throw new Error('Invalid query');
+  return { query: clean, quantity: Number(quantity), unit: cleanUnit };
+}
+
+const INSTRUCTION = [
+  'You turn a shopkeeper\'s stock request into a search for a local wholesale marketplace in Andhra Pradesh, India. Never perform actions.',
+  'Return the item as short plain English product words a kirana, bakery or packaging store would list, e.g. "sona masoori rice", "sunflower oil", "tea powder", "paper cups", "takeaway boxes".',
+  'Translate Telugu, Hindi or mixed (Tenglish) words to English, e.g. biyyam = rice, nune = oil, kandi pappu = toor dal, chakkera = sugar, tea podi = tea powder.',
+  'Remove locations, shop names, prices, budgets, greetings and the quantity from the item words.',
+  'quantity: the whole number asked for, 1 if not given. unit: one of ' + UNITS.join(', ') + ' if the person said one (convert plurals and synonyms, e.g. packets = packet, litres = litre, kilos = kg), otherwise "".',
+  'If the request is not about buying stock, or no item is named, return query "".',
+].join(' ');
+
+/** Fast models first; the next one is tried if one is slow or unavailable. */
+export const DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+
+export function stockAssistant(config: Config) {
+  const budgets = new Map<string, { count: number; expires: number }>();
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    const send = (code: number, body: object) => {
+      res.statusCode = code;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== 'POST') return send(405, { error: 'Use POST.' });
+    if (!config.geminiKey || !config.url || !config.publishableKey) {
+      return send(503, { error: 'AI search is not set up yet. You can still use Find Stock.' });
+    }
+    const token = req.headers.authorization?.match(/^Bearer ([^\s]+)$/i)?.[1];
+    if (!token || token.length > 8192) return send(401, { error: 'Sign in to use AI search.' });
+    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
+      return send(415, { error: 'Expected JSON.' });
+    }
+    let question: string;
+    try {
+      const existing = (req as IncomingMessage & { body?: unknown }).body;
+      let value: unknown = existing;
+      if (typeof existing === 'string') {
+        if (existing.length > 4096) return send(413, { error: 'Question is too long.' });
+        value = JSON.parse(existing);
+      } else if (existing === undefined) {
+        let raw = '';
+        for await (const chunk of req) {
+          raw += chunk.toString();
+          if (Buffer.byteLength(raw) > 4096) return send(413, { error: 'Question is too long.' });
+        }
+        value = JSON.parse(raw);
+      }
+      question = (value as { question: string }).question.trim();
+      if (!question || question.length > 300) throw new Error('Invalid input');
+    } catch {
+      return send(400, { error: 'Enter a stock question under 300 characters.' });
+    }
+    try {
+      const supabase = createClient(config.url, config.publishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      const { data, error } = await supabase.auth.getUser(token);
+      if (error || !data.user) return send(401, { error: 'Sign in again to use AI search.' });
+      const now = Date.now();
+      for (const [key, state] of budgets) if (state.expires <= now) budgets.delete(key);
+      const budget = budgets.get(data.user.id) ?? { count: 0, expires: now + 60_000 };
+      if (budget.count >= 8 || budgets.size >= 2000 && !budgets.has(data.user.id)) {
+        return send(429, { error: 'Too many requests. Try again in a minute.' });
+      }
+      budget.count += 1;
+      budgets.set(data.user.id, budget);
+      const models = [...new Set([config.model, ...DEFAULT_MODELS].filter(Boolean))];
+      let raw: string | undefined;
+      let busy = false;
+      for (const model of models) {
+        try {
+          const response = await fetch(
+            'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiKey },
+              signal: AbortSignal.timeout(12_000),
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: INSTRUCTION }] },
+                contents: [{ role: 'user', parts: [{ text: question }] }],
+                generationConfig: {
+                  temperature: 0,
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: 'OBJECT',
+                    required: ['query', 'quantity', 'unit'],
+                    properties: { query: { type: 'STRING' }, quantity: { type: 'INTEGER' }, unit: { type: 'STRING' } },
+                  },
+                  ...(/flash-lite|3\.[0-9]/.test(model) && !/3\.8/.test(model) ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}),
+                },
+              }),
+            },
+          );
+          if (!response.ok) {
+            busy = busy || response.status === 429;
+            continue;
+          }
+          const body = await response.json();
+          raw = body.candidates?.[0]?.content?.parts?.find((part: { text?: string; thought?: boolean }) => part.text && !part.thought)?.text;
+          if (typeof raw === 'string') break;
+        } catch {
+          // Timed out or network error: try the next model.
+        }
+      }
+      if (typeof raw !== 'string') {
+        return busy
+          ? send(429, { error: 'AI search is busy. Try again in a minute, or use the search box.' })
+          : send(502, { error: 'AI search is unavailable right now. You can still use the search box.' });
+      }
+      return send(200, parseStockIntent(raw));
+    } catch {
+      return send(502, { error: 'AI search is unavailable. You can still use Find Stock.' });
+    }
+  };
+}
+
+const handler = stockAssistant({
+  url: process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '',
+  publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '',
+  geminiKey: process.env.GEMINI_API_KEY || '',
+  model: process.env.GEMINI_MODEL || DEFAULT_MODELS[0],
+});
+export default handler;

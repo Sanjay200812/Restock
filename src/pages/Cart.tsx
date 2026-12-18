@@ -1,0 +1,170 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getCartListings, placeOrder, type ListingWithShop } from '../lib/api';
+import { useBasket } from '../lib/basket';
+import { formatRupees, friendlyError, plural } from '../lib/format';
+import { useAsync } from '../lib/useAsync';
+import { ErrorNote, Loading, SuccessNote } from '../components/ui';
+import { CartIcon, MinusIcon, PlusIcon, TrashIcon } from '../components/Icons';
+import type { Shop } from '../lib/types';
+
+type Result = { ok: string[]; failed: { name: string; reason: string }[] };
+
+/**
+ * The cart: items from one or more stores. "Place orders" sends one order per
+ * item; each store then accepts and holds its items, and you pay each store at
+ * pickup.
+ */
+export default function Cart({ shop }: { shop: Shop }) {
+  const { cart, setQuantity } = useBasket();
+  const ids = useMemo(() => cart.map((l) => l.listing_id).sort(), [cart]);
+  const listings = useAsync(() => getCartListings(ids), [ids.join(',')]);
+  const [placing, setPlacing] = useState(false);
+  const [result, setResult] = useState<Result | null>(null);
+  const [note, setNote] = useState('');
+
+  const lines = useMemo(() => {
+    const byId = new Map((listings.data ?? []).map((l) => [l.id, l]));
+    return cart
+      .map((c) => ({ qty: c.quantity, l: byId.get(c.listing_id) }))
+      .filter((x): x is { qty: number; l: ListingWithShop } => Boolean(x.l));
+  }, [cart, listings.data]);
+
+  const groups = useMemo(() => {
+    const m = new Map<string, { shopName: string; lines: typeof lines }>();
+    for (const x of lines) {
+      const g = m.get(x.l.shop_id) ?? { shopName: x.l.shops?.name ?? 'Store', lines: [] };
+      g.lines.push(x);
+      m.set(x.l.shop_id, g);
+    }
+    return [...m.entries()];
+  }, [lines]);
+
+  const unavailable = lines.filter((x) => x.l.status !== 'active' || x.qty > x.l.quantity_available);
+  const total = lines.reduce((sum, x) => sum + x.qty * Number(x.l.price_per_unit), 0);
+
+  async function placeAll() {
+    setPlacing(true);
+    const r: Result = { ok: [], failed: [] };
+    for (const x of lines) {
+      try {
+        await placeOrder(x.l.id, x.qty, note.trim());
+        r.ok.push(x.l.name);
+        await setQuantity(x.l.id, 0);
+      } catch (e) {
+        r.failed.push({ name: x.l.name, reason: friendlyError(e) });
+      }
+    }
+    setResult(r);
+    setPlacing(false);
+    void listings.reload();
+  }
+
+  return (
+    <section className="page" aria-labelledby="cart-title">
+      <header className="page-head">
+        <h1 id="cart-title">Your cart</h1>
+        <p className="lead">Ordering as {shop.name}. Each store holds its items for you; pay each store at pickup.</p>
+      </header>
+
+      {result && result.ok.length > 0 && (
+        <SuccessNote>
+          {plural(result.ok.length, 'order')} placed. Follow them in <Link to="/deals">My Deals</Link>.
+        </SuccessNote>
+      )}
+      {result?.failed.map((f) => (
+        <ErrorNote key={f.name}>
+          {f.name}: {f.reason}
+        </ErrorNote>
+      ))}
+
+      {listings.loading && !listings.data ? (
+        <Loading />
+      ) : listings.error ? (
+        <ErrorNote>{listings.error}</ErrorNote>
+      ) : !lines.length ? (
+        <div className="empty-state">
+          <span className="empty-icon" aria-hidden="true">
+            <CartIcon size={28} />
+          </span>
+          <p className="empty-title">Your cart is empty</p>
+          <p className="muted">Browse stores in your area and add the stock you need.</p>
+          <Link className="btn btn-primary" to="/">
+            Find Stock
+          </Link>
+        </div>
+      ) : (
+        <div className="cart-layout">
+          <div className="cart-groups">
+            {groups.map(([shopId, g]) => (
+              <section key={shopId} className="panel cart-group rise" aria-label={`Items from ${g.shopName}`}>
+                <h2 className="panel-title">{g.shopName}</h2>
+                <ul className="cart-lines">
+                  {g.lines.map(({ l, qty }) => {
+                    const gone = l.status !== 'active';
+                    const tooMany = !gone && qty > l.quantity_available;
+                    return (
+                      <li key={l.id} className="cart-line" data-testid="cart-line">
+                        <div className="cart-info">
+                          <strong>{l.name}</strong>
+                          <span className="muted small">
+                            {formatRupees(l.price_per_unit)} per {l.unit} · {l.pickup_window}
+                          </span>
+                          {gone && <span className="warn small">No longer listed. Remove it.</span>}
+                          {tooMany && <span className="warn small">Only {plural(l.quantity_available, l.unit)} left.</span>}
+                        </div>
+                        <div className="stepper" role="group" aria-label={`Quantity of ${l.name}`}>
+                          <button type="button" aria-label="One less" onClick={() => void setQuantity(l.id, qty - 1)} disabled={placing}>
+                            <MinusIcon size={16} />
+                          </button>
+                          <span aria-live="polite">{qty}</span>
+                          <button
+                            type="button"
+                            aria-label="One more"
+                            onClick={() => void setQuantity(l.id, qty + 1)}
+                            disabled={placing || gone || qty >= l.quantity_available}
+                          >
+                            <PlusIcon size={16} />
+                          </button>
+                        </div>
+                        <strong className="cart-sub">{formatRupees(qty * Number(l.price_per_unit))}</strong>
+                        <button type="button" className="icon-btn" aria-label={`Remove ${l.name}`} onClick={() => void setQuantity(l.id, 0)} disabled={placing}>
+                          <TrashIcon size={18} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+          <aside className="panel cart-summary">
+            <h2 className="panel-title">Summary</h2>
+            <dl className="sum-rows">
+              <div>
+                <dt>Items</dt>
+                <dd>{lines.length}</dd>
+              </div>
+              <div>
+                <dt>Stores</dt>
+                <dd>{groups.length}</dd>
+              </div>
+              <div className="sum-total">
+                <dt>Total to pay at pickup</dt>
+                <dd data-testid="cart-total">{formatRupees(total)}</dd>
+              </div>
+            </dl>
+            <label className="field" htmlFor="cart-note">
+              <span className="field-label">Note for the sellers (optional)</span>
+              <textarea id="cart-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. I will come after 5 pm" />
+            </label>
+            <button type="button" className="btn btn-primary btn-block" onClick={() => void placeAll()} disabled={placing || unavailable.length > 0}>
+              {placing ? 'Placing orders…' : `Place ${plural(lines.length, 'order')}`}
+            </button>
+            <p className="muted small">StockLoop never takes payment. You pay each store in cash or UPI when you pick up.</p>
+          </aside>
+        </div>
+      )}
+    </section>
+  );
+}
