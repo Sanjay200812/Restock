@@ -206,7 +206,7 @@ export default function SignIn() {
           </form>
         ) : !codeSentTo ? (
           <form id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" className="auth-form" onSubmit={sendCode} noValidate>
-            <Field label="Mobile number" htmlFor="auth-mobile" hint="The number on your StockLoop account. We'll send a one-time code by SMS.">
+            <Field label="Mobile number" htmlFor="auth-mobile" hint="The number on your StockLoop account. We'll send a one-time code by SMS; standard SMS rates may apply.">
               <input id="auth-mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={mobile} onChange={(e) => setMobile(e.target.value)} />
             </Field>
             <div className="actions">

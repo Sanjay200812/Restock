@@ -64,12 +64,21 @@ let verifier: RecaptchaVerifier | null = null;
 export async function sendPhoneCode(phone: string, buttonId: string): Promise<ConfirmationResult> {
   const auth = await firebaseAuth();
   const { RecaptchaVerifier, signInWithPhoneNumber } = await import('firebase/auth');
-  verifier?.clear();
+  try {
+    verifier?.clear(); // the previous check may belong to a page that is gone
+  } catch {
+    /* already removed */
+  }
   verifier = new RecaptchaVerifier(auth, buttonId, { size: 'invisible' });
   try {
     return await signInWithPhoneNumber(auth, phone, verifier);
   } catch (e) {
-    verifier.clear();
+    // Firebase docs: reset the check after a failed send so the next try works.
+    try {
+      verifier.clear();
+    } catch {
+      /* ignore */
+    }
     verifier = null;
     throw e;
   }
@@ -97,6 +106,8 @@ export function friendlyFirebaseError(err: unknown): string {
     'auth/captcha-check-failed': 'The security check failed. Reload the page and try again.',
     'auth/network-request-failed': 'Could not reach the sign-in service. Check your internet connection.',
     'auth/billing-not-enabled': 'SMS sign-in needs the Firebase Blaze plan. Use email and password for now.',
+    'auth/operation-not-supported-in-this-environment': 'Mobile codes do not work on this address. Open the site at its normal web address.',
+    'auth/admin-restricted-operation': 'SMS to this country is switched off in Firebase (SMS region policy).',
   };
   if (map[code]) return map[code];
   return err instanceof Error && err.message ? err.message : 'Sign-in did not work. Please try again.';
