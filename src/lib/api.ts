@@ -98,6 +98,24 @@ export async function archiveListing(id: string): Promise<void> {
   unwrap(await db().rpc('archive_listing', { p_listing_id: id }));
 }
 
+/**
+ * Does an account already use this email or mobile number, and how does it sign in?
+ *   email → 'none' | 'password' | 'google' | 'mobile' | 'invalid'
+ *   phone → 'none' | 'verified' (SMS sign-in works) | 'unverified' | 'invalid'
+ * Returns null if the lookup itself failed (for example, offline), so callers can fall back.
+ */
+export type AccountStatus = 'none' | 'password' | 'google' | 'mobile' | 'verified' | 'unverified' | 'invalid';
+export async function accountStatus(q: { email?: string; phone?: string }): Promise<AccountStatus | null> {
+  const { data, error } = await db().rpc('account_status', { p_email: q.email ?? null, p_phone: q.phone ?? null });
+  if (error) return null;
+  return data as AccountStatus;
+}
+
+/** Your own profile (Row Level Security only returns yours). */
+export async function getMyProfile(): Promise<{ full_name: string; phone: string; email: string | null } | null> {
+  return unwrap(await db().from('profiles').select('full_name, phone, email').maybeSingle());
+}
+
 export interface SignupInput {
   fullName: string;
   phone: string;

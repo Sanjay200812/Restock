@@ -4,8 +4,10 @@
 // frontend can be driven in a browser against a throwaway local PostgreSQL:
 //   /auth/v1/*  → a tiny auth stand-in: mobile number + SMS code (the code is
 //                 not sent anywhere; the test reads it from /__test/last-sms-code),
-//                 email sign-up / sign-in (accounts are
-//                 auto-confirmed, passwords kept hashed in memory only), and
+//                 adding a mobile number to a login (phone_change),
+//                 email sign-up / sign-in (a new email account must be confirmed
+//                 first: the test calls /__test/confirm-email; passwords are kept
+//                 salted and hashed in this throwaway database only), and
 //                 "Continue with Google": /authorize shows
 //                 a local test page (instead of Google) where the test types an
 //                 email and name, then redirects back with a one-time PKCE code
@@ -28,9 +30,13 @@ if (!JWT_SECRET || !DATABASE_URL) throw new Error('JWT_SECRET and DATABASE_URL a
 
 // One-time sign-in codes and the names typed on the test page (memory only).
 const codes = new Map(); // code -> { userId, challenge }
-const names = new Map(); // userId -> full name
-const passwords = new Map(); // userId -> salted sha256 (this run only)
+const metadata = new Map(); // userId -> user_metadata
+const providers = new Map(); // userId -> Set of sign-in methods ('google', 'email', 'phone')
+const unconfirmed = new Set(); // userIds of email sign-ups that have not opened their link yet
 const smsCodes = new Map(); // phone digits -> 6-digit code (this run only)
+const phoneChanges = new Map(); // phone digits -> userId waiting to add that number
+const addProvider = (id, p) => providers.set(id, new Set([...(providers.get(id) ?? []), p]));
+const newCode = (phone) => smsCodes.set(phone, String(Math.floor(100000 + Math.random() * 900000)));
 const hashPw = (id, pw) => createHash('sha256').update(`${id}:${pw}`).digest('hex');
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
@@ -54,10 +60,12 @@ function verify(token) {
 }
 
 function userJson(row) {
+  const list = [...(providers.get(row.id) ?? ['google'])];
   return {
     id: row.id, aud: 'authenticated', role: 'authenticated', email: row.email ?? '', phone: row.phone ?? '',
-    app_metadata: { provider: 'google', providers: ['google'] },
-    user_metadata: names.has(row.id) ? { full_name: names.get(row.id), name: names.get(row.id) } : {},
+    app_metadata: { provider: list[0], providers: list },
+    user_metadata: metadata.get(row.id) ?? {},
+    identities: list.map((provider) => ({ id: `${row.id}-${provider}`, user_id: row.id, provider, identity_data: {} })),
     created_at: new Date().toISOString(),
   };
 }
@@ -132,7 +140,8 @@ async function handleAuth(req, res, url) {
        on conflict (email) do update set email = excluded.email returning id`,
       [randomUUID(), email],
     );
-    if (f.get('name')) names.set(row.id, f.get('name'));
+    if (f.get('name')) metadata.set(row.id, { ...metadata.get(row.id), full_name: f.get('name'), name: f.get('name') });
+    addProvider(row.id, 'google');
     const code = randomUUID();
     codes.set(code, { userId: row.id, challenge: f.get('challenge') });
     back.searchParams.set('code', code);
@@ -145,7 +154,7 @@ async function handleAuth(req, res, url) {
     if (!/^91[6-9]\d{9}$/.test(phone)) return send(res, 400, { code: 'validation_failed', msg: 'Invalid phone number format' });
     const { rows: [exists] } = await pool.query('select id from auth.users where phone = $1', [phone]);
     if (!exists && body.create_user === false) return send(res, 422, { code: 'otp_disabled', msg: 'Signups not allowed for otp' });
-    smsCodes.set(phone, String(Math.floor(100000 + Math.random() * 900000)));
+    newCode(phone);
     return send(res, 200, { message_id: randomUUID() });
   }
   if (url.pathname === '/auth/v1/verify' && req.method === 'POST' && body.phone) {
@@ -153,6 +162,14 @@ async function handleAuth(req, res, url) {
     const expected = smsCodes.get(phone);
     if (!expected || expected !== String(body.token)) return send(res, 403, { code: 'otp_expired', msg: 'Token has expired or is invalid' });
     smsCodes.delete(phone); // one-time
+    if (body.type === 'phone_change') {
+      const userId = phoneChanges.get(phone);
+      phoneChanges.delete(phone);
+      if (!userId) return send(res, 403, { code: 'otp_expired', msg: 'Token has expired or is invalid' });
+      const { rows: [row] } = await pool.query('update auth.users set phone = $2 where id = $1 returning id, email, phone', [userId, phone]);
+      addProvider(userId, 'phone');
+      return send(res, 200, session(row));
+    }
     let { rows: [row] } = await pool.query('select id, email, phone from auth.users where phone = $1', [phone]);
     if (!row) ({ rows: [row] } = await pool.query('insert into auth.users (id, phone) values ($1, $2) returning id, email, phone', [randomUUID(), phone]));
     return send(res, 200, session(row));
@@ -162,17 +179,27 @@ async function handleAuth(req, res, url) {
     if (!email || String(body.password ?? '').length < 6) return send(res, 422, { code: 'weak_password', msg: 'Password should be at least 6 characters.' });
     const { rows: [exists] } = await pool.query('select id from auth.users where email = $1', [email]);
     if (exists) return send(res, 422, { code: 'user_already_exists', msg: 'User already registered' });
-    const { rows: [row] } = await pool.query('insert into auth.users (id, email) values ($1, $2) returning id, email, phone', [randomUUID(), email]);
-    passwords.set(row.id, hashPw(row.id, body.password));
-    return send(res, 200, session(row)); // auto-confirmed locally
+    const id = randomUUID();
+    const { rows: [row] } = await pool.query(
+      'insert into auth.users (id, email, encrypted_password) values ($1, $2, $3) returning id, email, phone',
+      [id, email, hashPw(id, body.password)],
+    );
+    metadata.set(row.id, body.data ?? {});
+    addProvider(row.id, 'email');
+    unconfirmed.add(row.id);
+    return send(res, 200, userJson(row)); // no session until the email is confirmed, like Supabase with "Confirm email" on
   }
+  if (url.pathname === '/auth/v1/resend' || url.pathname === '/auth/v1/recover') return send(res, 200, {});
   if (url.pathname === '/auth/v1/token') {
     const grant = url.searchParams.get('grant_type');
     let row;
     if (grant === 'password') {
-      const { rows: [u] } = await pool.query('select id, email, phone from auth.users where email = lower($1)', [String(body.email ?? '').trim()]);
-      if (u && passwords.get(u.id) === hashPw(u.id, body.password)) row = u;
-      else return send(res, 400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials', code: 'invalid_credentials' });
+      const { rows: [u] } = await pool.query('select id, email, phone, encrypted_password from auth.users where email = lower($1)', [String(body.email ?? '').trim()]);
+      if (!u || !u.encrypted_password || u.encrypted_password !== hashPw(u.id, body.password)) {
+        return send(res, 400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials', code: 'invalid_credentials' });
+      }
+      if (unconfirmed.has(u.id)) return send(res, 400, { error: 'invalid_grant', error_description: 'Email not confirmed', msg: 'Email not confirmed', code: 'email_not_confirmed' });
+      row = u;
     } else if (grant === 'pkce') {
       const entry = codes.get(body.auth_code);
       codes.delete(body.auth_code); // one-time
@@ -189,6 +216,24 @@ async function handleAuth(req, res, url) {
   if (url.pathname === '/auth/v1/user') {
     const claims = verify((req.headers.authorization ?? '').replace(/^Bearer /i, ''));
     if (!claims?.sub) return send(res, 401, { msg: 'invalid JWT' });
+    if (req.method === 'PUT') {
+      if (body.password !== undefined) {
+        if (String(body.password).length < 6) return send(res, 422, { code: 'weak_password', msg: 'Password should be at least 6 characters.' });
+        await pool.query('update auth.users set encrypted_password = $2 where id = $1', [claims.sub, hashPw(claims.sub, body.password)]);
+      }
+      if (body.data) {
+        const merged = { ...metadata.get(claims.sub), ...body.data };
+        for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+        metadata.set(claims.sub, merged);
+      }
+      if (body.phone) {
+        const phone = String(body.phone).replace(/\D/g, '');
+        const { rows: [taken] } = await pool.query('select id from auth.users where phone = $1 and id <> $2', [phone, claims.sub]);
+        if (taken) return send(res, 422, { code: 'phone_exists', msg: 'A user with this phone number has already been registered' });
+        phoneChanges.set(phone, claims.sub);
+        newCode(phone);
+      }
+    }
     const { rows: [row] } = await pool.query('select id, email, phone from auth.users where id = $1', [claims.sub]);
     return row ? send(res, 200, userJson(row)) : send(res, 404, { msg: 'User not found' });
   }
@@ -363,6 +408,12 @@ http
         // Local test helper only: the real Supabase sends this code by SMS.
         const phone = String(url.searchParams.get('phone') ?? '').replace(/\D/g, '');
         return send(res, 200, { code: smsCodes.get(phone) ?? null });
+      }
+      if (url.pathname === '/__test/confirm-email') {
+        // Local test helper only: stands in for opening the confirmation link in the email.
+        const { rows: [u] } = await pool.query('select id from auth.users where email = lower($1)', [url.searchParams.get('email') ?? '']);
+        if (u) unconfirmed.delete(u.id);
+        return send(res, 200, { confirmed: Boolean(u) });
       }
       if (url.pathname.startsWith('/auth/v1/')) return await handleAuth(req, res, url);
       if (url.pathname.startsWith('/rest/v1/')) return await handleRest(req, res, url);

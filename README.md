@@ -82,6 +82,7 @@ Open **SQL Editor** and paste and run each file in order:
 4. `20261218000400_restock_reference_data.sql` (the areas Narasaraopet, Guntur and Chilakaluripet, and the item categories)
 5. `20261218000500_restock_signup_details.sql` (profiles, shop pickup contacts, and `complete_signup`)
 6. `20261218000600_restock_email_and_mobile_required.sql` (every account has an email and a mobile number)
+7. `20261218000700_restock_account_lookup.sql` (`account_status` for the sign-in screen; one account per email and per mobile number)
 
 ### 3. Load the demo data (optional, fictional)
 
@@ -155,18 +156,20 @@ StockLoop offers **Continue with Google**, **email and password** (with *Forgot 
 - **Attack Protection:** consider turning on CAPTCHA, and check **Rate Limits** for SMS, so nobody can run up your SMS bill.
 - **URL Configuration:** *Site URL* = `https://<your-app-domain>`. Under *Redirect URLs* add `https://<your-app-domain>/**`, `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. For Vercel preview links, also add `https://*-<your-vercel-team-slug>.vercel.app/**`.
 
-**3. Sign up in the app.** Tap **Sign up**, then **Continue with Google** or enter an email and password. On the first sign-in, StockLoop asks for:
+**3. How signing in works**
 
-| About you | Your shop |
+| Screen | What happens |
 | --- | --- |
-| Full name (filled in from Google) | Shop name (shown to other shops) |
-| Mobile number (Indian, 10 digits) | Type of business |
-| | Area |
-| | Pickup address |
-| | Shop phone for pickups (optional, defaults to your mobile) |
-| | GSTIN (optional, checked for the right format) |
+| **Sign in** tab (email + password) | Correct password: you're in. Refused: StockLoop checks the email with `account_status`. No account → you go to **Create account** with the email filled in. Account exists → "Wrong password". Google-only → "use Continue with Google". |
+| **Mobile number** tab (beside it) | The number is checked **before** any SMS is sent. No account → **Create account**. Account with a verified number → SMS code → you're in. It never creates a new login. |
+| **Continue with Google** (below both) | Existing StockLoop account → you're in. New Google account → "Create your StockLoop account?" → the same form, with name and email from Google. |
+| **Create account** | Full name, mobile number, email, password (twice), business name, type of business, area, full address, and the confirmation tick. Shop phone and GSTIN are optional, under *More business details*. An email or mobile that already has an account is refused. With *Confirm email* on, the details wait on the login and are saved the first time you sign in after opening the link. |
+| **Verify your mobile number** | Straight after creating an account, one SMS code adds the number to the login so the Mobile number tab works for it. It can be skipped. |
+| **Forgot password?** | Three ways: **Old password** (type the old one and a new one), **Email link**, or **Mobile code** (SMS code, then choose a new password). |
 
-Then a confirmation tick box. `complete_signup` saves the profile, shop, pickup contact and membership in **one transaction**, and checks every field again on the server.
+`account_status` only answers one word (`none`, `password`, `google`, `mobile`, `verified`, `unverified` or `invalid`), never names or ids. It does let anyone check whether an email or number is registered, so turn on CAPTCHA and keep the auth rate limits on in Supabase.
+
+Area and type of business are also asked because Find Stock works by area and the database requires the type.
 
 **Privacy:** shop name, area and type are public because they show on listings. The pickup address and phone are visible only to your own shop and to a shop you have a **waiting or held** deal with, and they are hidden again once the deal is finished. Your profile (name and mobile) is visible only to you.
 
@@ -202,7 +205,7 @@ The database tests run the real migrations and seed on a **throwaway local Postg
 TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm test
 ```
 
-Without `TEST_DATABASE_URL`, the 31 database tests are **skipped** and the run prints a warning.
+Without `TEST_DATABASE_URL`, the 38 database tests are **skipped** and the run prints a warning.
 
 They cover:
 
@@ -221,7 +224,7 @@ They cover:
 
 ### Browser check (optional)
 
-`npm run check:browser` signs up one shop with Google, one with email and password (including a wrong-password check) and one with a mobile number and SMS code (including a wrong code, an unknown number and the required email), fills in the sign-up form, then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
+`npm run check:browser` creates an account with email and password (confirm email, then mobile verification by SMS), checks a wrong password, an unknown email and an unknown mobile number (both go to Create account), signs in by SMS code (including a wrong code), resets the password with the old password and with a mobile code, creates an account through Google (including a mobile number that is already taken), then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
 
 ---
 

@@ -1,4 +1,5 @@
-// Browser check of Google sign-up and the demo pickup flow at desktop and phone widths.
+// Browser check of sign-in (email + password, mobile + SMS code, Google), Create account,
+// password reset and the demo pickup flow at desktop and phone widths.
 //
 //   TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm run check:browser
 //
@@ -120,113 +121,174 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('heading', { name: 'Find Stock' }).waitFor();
   expect(true, 'Find Stock is the start screen');
 
-  // 0. A new shop signs up with Google and fills in its details.
+  const n = label === 'desktop' ? '1' : '2';
+  const smsCode = async (digits) => {
+    const r = await fetch(`http://127.0.0.1:54331/__test/last-sms-code?phone=91${digits}`);
+    return (await r.json()).code;
+  };
+  const fillBusiness = async (name, area, address) => {
+    await page.getByLabel('Business name').fill(name);
+    await page.getByLabel('Type of business').selectOption({ label: 'Grocery or kirana store' });
+    await page.getByLabel('Area', { exact: true }).selectOption({ label: area });
+    await page.getByLabel('Full address').fill(address);
+    await page.getByLabel(/I run or work at this business/).check();
+  };
+  const signInTab = async (email, password) => {
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+  const toSignIn = async () => {
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+    await page.getByRole('heading', { name: 'Sign in to StockLoop' }).waitFor();
+  };
+
+  // 0. Create account with email + password: one form with every required detail.
+  const emailUser = `ravi-${label}@example.com`;
+  const mobile = `99887766${n}5`;
+  const pw = 'local-test-' + label; // throwaway, local stand-in only
   await page.getByRole('link', { name: 'Get started' }).click();
   await page.getByRole('heading', { name: 'Create your StockLoop account' }).waitFor();
-  await shot('0a-signup');
-  await google(page, `new-${label}@example.com`, 'Lakshmi Devi');
-  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
-  expect((await page.getByLabel('Full name').inputValue()) === 'Lakshmi Devi', 'after Google, sign-up asks for details with the Google name filled in');
-  await page.getByRole('button', { name: 'Create my shop account' }).click();
-  expect(await page.getByText('Enter a 10-digit mobile number').isVisible(), 'missing details are flagged next to each field');
-  await page.getByLabel('Mobile number').fill('12345');
-  await page.getByLabel('Shop name').fill(`Sattenapalli Stores ${label}`);
-  await page.getByLabel('Type of business').selectOption({ label: 'Grocery or kirana store' });
-  await page.getByLabel('Area', { exact: true }).selectOption({ label: 'Guntur' });
-  await page.getByLabel('Pickup address').fill('Door 12, Station Road, Sattenapalli');
-  await page.getByLabel(/I run or work at this shop/).check();
-  await page.getByRole('button', { name: 'Create my shop account' }).click();
-  expect(await page.getByText('Enter a 10-digit mobile number').isVisible(), 'an invalid mobile number is rejected');
-  await page.getByLabel('Mobile number').fill('98480 12345');
-  await shot('0b-details');
-  await page.getByRole('button', { name: 'Create my shop account' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
-  expect(true, 'sign-up finishes and the header shows the new shop');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  expect(await page.getByText('Enter your full name').isVisible() && await page.getByText('Enter a 10-digit mobile number').isVisible(), 'empty required fields are flagged');
+  await page.getByLabel('Full name').fill('Ravi Kumar');
+  await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
+  await page.getByLabel('Email').fill(emailUser);
+  await page.getByLabel('Password', { exact: true }).fill('short');
+  await page.getByLabel('Type the password again').fill('short');
+  await fillBusiness(`Ravi Traders ${label}`, 'Chilakaluripet', 'Shop 3, Bus Stand Road, Chilakaluripet 522616');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  expect(await page.getByText('at least 8 characters', { exact: false }).first().isVisible(), 'a short password is refused');
+  await page.getByLabel('Password', { exact: true }).fill(pw);
+  await page.getByLabel('Type the password again').fill(pw);
+  await shot('0a-create-account');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await page.getByRole('heading', { name: 'Check your email' }).waitFor();
+  expect(true, 'Create account asks to confirm the email');
+  await toSignIn();
+  await signInTab(emailUser, pw);
+  await page.getByText('Please confirm your email first').waitFor();
+  expect(true, 'signing in before confirming the email is refused clearly');
+  await fetch(`http://127.0.0.1:54331/__test/confirm-email?email=${encodeURIComponent(emailUser)}`);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('heading', { name: 'Verify your mobile number' }).waitFor();
+  expect(true, 'after confirming, the first sign-in saves the business with no second form');
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('Code from the SMS').waitFor();
+  await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
+  await shot('0b-verify-mobile');
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  expect(true, 'the mobile number is verified and the header shows the new business');
   await signOut(page);
 
-  // 0b. Another shop signs up with email and password instead of Google.
-  const emailUser = `email-${label}@example.com`;
-  const pw = 'local-test-' + label; // throwaway, local stand-in only
-  await page.getByRole('banner').getByRole('link', { name: 'Sign up' }).click();
-  await page.getByLabel('Email').fill(emailUser);
-  await page.getByLabel('Password').fill('short');
-  await page.getByRole('button', { name: 'Sign up with email' }).click();
-  expect(await page.getByText('at least 8 characters', { exact: false }).first().isVisible(), 'email sign-up rejects a short password');
-  await page.getByLabel('Password').fill(pw);
-  await page.getByRole('button', { name: 'Sign up with email' }).click();
-  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
-  await page.getByLabel('Full name').fill('Ravi Kumar');
-  await page.getByLabel('Mobile number').fill('9988776655');
-  await page.getByLabel('Shop name').fill(`Ravi Traders ${label}`);
-  await page.getByLabel('Type of business').selectOption({ label: 'Other' });
-  await page.getByLabel('Area', { exact: true }).selectOption({ label: 'Chilakaluripet' });
-  await page.getByLabel('Pickup address').fill('Shop 3, Bus Stand Road, Chilakaluripet');
-  await page.getByLabel(/I run or work at this shop/).check();
-  await page.getByRole('button', { name: 'Create my shop account' }).click();
+  // 1a. Sign in with email + password: wrong password, unknown email, then right.
+  await toSignIn();
+  await signInTab(emailUser, 'wrong-password');
+  await page.getByText('Wrong password').waitFor();
+  expect(true, 'a wrong password for an existing account says so');
+  await signInTab(`nobody-${label}@example.com`, 'whatever-123');
+  await page.getByRole('heading', { name: 'Create your StockLoop account' }).waitFor();
+  expect((await page.getByLabel('Email').inputValue()) === `nobody-${label}@example.com` && await page.getByText('No account uses').isVisible(), 'an unknown email goes to Create account with the email filled in');
+  await toSignIn();
+  await signInTab(emailUser, pw);
   await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
-  expect(true, 'email sign-up leads to the same details form and creates the shop');
-  await signOut(page);
-  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
-  await page.getByLabel('Email').fill(emailUser);
-  await page.getByLabel('Password').fill('wrong-password');
-  await page.getByRole('button', { name: 'Sign in with email' }).click();
-  await page.getByText('Email or password is wrong').waitFor();
-  expect(true, 'a wrong password is refused with a clear message');
-  await page.getByLabel('Password').fill(pw);
-  await page.getByRole('button', { name: 'Sign in with email' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
-  expect(true, 'signing back in with email and password works');
+  expect(true, 'email + password sign-in works');
   await shot('0c-email-signed-in');
   await signOut(page);
 
-  // 0c. A third shop uses its mobile number and an SMS code.
-  const mobile = label === 'desktop' ? '9000012345' : '9000054321';
-  const smsCode = async () => {
-    const r = await fetch(`http://127.0.0.1:54331/__test/last-sms-code?phone=91${mobile}`);
-    return (await r.json()).code;
-  };
-  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Mobile number' }).click();
-  await page.getByLabel('Mobile number').fill(mobile);
+  // 1b. Mobile number tab: unknown number goes to Create account; a known one signs in by SMS.
+  await toSignIn();
+  await page.getByRole('tab', { name: 'Mobile number' }).click();
+  await page.getByRole('textbox', { name: 'Mobile number' }).fill(`90000${n}2345`);
   await page.getByRole('button', { name: 'Send code' }).click();
-  await page.getByText('No account uses this mobile number yet').waitFor();
-  expect(true, 'mobile sign-in does not quietly create an account for an unknown number');
-  await page.getByRole('link', { name: 'Sign up' }).last().click();
-  await page.getByRole('button', { name: 'Mobile number' }).click();
-  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByRole('heading', { name: 'Create your StockLoop account' }).waitFor();
+  expect(await page.getByText('No account uses').isVisible(), 'an unknown mobile number goes to Create account (no SMS, no new login)');
+  await toSignIn();
+  await page.getByRole('tab', { name: 'Mobile number' }).click();
+  await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
   await page.getByRole('button', { name: 'Send code' }).click();
-  await page.getByLabel('Code from the SMS').waitFor();
   await page.getByLabel('Code from the SMS').fill('000000');
-  await page.getByRole('button', { name: 'Verify and sign up' }).click();
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await page.getByText('That code is wrong or has expired').waitFor();
   expect(true, 'a wrong SMS code is refused');
-  await page.getByLabel('Code from the SMS').fill(await smsCode());
+  await page.getByLabel('Code from the SMS').waitFor();
+  await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
   await shot('0d-sms-code');
-  await page.getByRole('button', { name: 'Verify and sign up' }).click();
-  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
-  expect((await page.getByLabel('Mobile number').inputValue()).includes('90000'), 'after SMS sign-up, the verified mobile number is shown, not asked for');
-  await page.getByLabel('Full name').fill('Suresh Babu');
-  await page.getByLabel('Shop name').fill(`Suresh Kirana ${label}`);
-  await page.getByLabel('Type of business').selectOption({ label: 'Grocery or kirana store' });
-  await page.getByLabel('Area', { exact: true }).selectOption({ label: 'Narasaraopet' });
-  await page.getByLabel('Pickup address').fill('Door 7, Gandhi Bazaar, Narasaraopet');
-  await page.getByLabel(/I run or work at this shop/).check();
-  await page.getByRole('button', { name: 'Create my shop account' }).click();
-  expect(await page.getByText('Enter your email address').isVisible(), 'a mobile sign-up must also give an email address');
-  await page.getByLabel('Email').fill(`suresh-${label}@example.com`);
-  await shot('0e-mobile-details');
-  await page.getByRole('button', { name: 'Create my shop account' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Suresh Kirana ${label}`).waitFor();
-  expect(true, 'mobile sign-up creates the shop once the email is given');
-  await signOut(page);
-  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Mobile number' }).click();
-  await page.getByLabel('Mobile number').fill(mobile);
-  await page.getByRole('button', { name: 'Send code' }).click();
-  await page.getByLabel('Code from the SMS').fill(await smsCode());
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
-  await page.getByTestId('signed-in-shop').getByText(`Suresh Kirana ${label}`).waitFor();
-  expect(true, 'signing back in with mobile number and SMS code works');
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  expect(true, 'mobile number + SMS code signs in to the existing account');
+  await signOut(page);
+
+  // 1c. Reset password with the old password, then with a mobile code.
+  await toSignIn();
+  await page.getByRole('link', { name: 'Forgot password?' }).click();
+  await page.getByRole('heading', { name: 'Reset your password' }).waitFor();
+  await page.getByLabel('Email').fill(emailUser);
+  await page.getByLabel('Old password').fill('not-the-old-one');
+  await page.getByLabel('New password', { exact: true }).fill(pw + '-2');
+  await page.getByLabel('Type the new password again').fill(pw + '-2');
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await page.getByText('The old password is wrong').waitFor();
+  expect(true, 'a wrong old password is refused');
+  await page.getByLabel('Old password').fill(pw);
+  await shot('0e-reset-options');
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  expect(true, 'the password can be changed with the old password');
+  await signOut(page);
+  await toSignIn();
+  await page.getByRole('link', { name: 'Forgot password?' }).click();
+  await page.getByRole('tab', { name: 'Mobile code' }).click();
+  await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('Code from the SMS').waitFor();
+  await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
+  await page.getByRole('button', { name: 'Verify code' }).click();
+  await page.getByRole('heading', { name: 'Choose a new password' }).waitFor();
+  await page.getByLabel('New password', { exact: true }).fill(pw + '-3');
+  await page.getByLabel('Type it again').fill(pw + '-3');
+  await page.getByRole('button', { name: 'Save new password' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  await signOut(page);
+  await toSignIn();
+  await signInTab(emailUser, pw + '-3');
+  await page.getByTestId('signed-in-shop').getByText(`Ravi Traders ${label}`).waitFor();
+  expect(true, 'the password can be reset with a mobile code, and the new one works');
+  await signOut(page);
+
+  // 1d. Continue with Google, new Google account: asked whether to create a StockLoop account.
+  const googleUser = `lakshmi-${label}@example.com`;
+  await toSignIn();
+  await google(page, googleUser, 'Lakshmi Devi');
+  await page.getByRole('heading', { name: 'Create your StockLoop account?' }).waitFor();
+  expect(await page.getByText('There is no StockLoop account for').isVisible(), 'a new Google account is asked to create a StockLoop account');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  expect((await page.getByLabel('Full name').inputValue()) === 'Lakshmi Devi' && (await page.getByLabel('Email').inputValue()) === googleUser, 'the form is filled in from Google');
+  await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
+  await page.getByLabel('Password', { exact: true }).fill(pw);
+  await page.getByLabel('Type the password again').fill(pw);
+  await fillBusiness(`Sattenapalli Stores ${label}`, 'Guntur', 'Door 12, Station Road, Sattenapalli 522403');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await page.getByText('An account with this mobile number already exists').waitFor();
+  expect(true, 'a mobile number that already has an account is refused');
+  await page.getByRole('textbox', { name: 'Mobile number' }).fill(`98480${n}2345`);
+  await shot('0f-google-details');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await page.getByRole('heading', { name: 'Verify your mobile number' }).waitFor();
+  await page.getByRole('link', { name: 'Skip for now' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
+  expect(true, 'Google account creation finishes and the header shows the business');
+  await signOut(page);
+  await toSignIn();
+  await google(page, googleUser);
+  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
+  expect(true, 'Continue with Google signs an existing account straight in');
+  await signOut(page);
+  await toSignIn();
+  await signInTab(googleUser, pw);
+  await page.getByTestId('signed-in-shop').getByText(`Sattenapalli Stores ${label}`).waitFor();
+  expect(true, 'the Google account can also sign in with the password it chose');
   await signOut(page);
 
   // 1. Buyer: Mothadaka Cafe signs in with Google

@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
-import { friendlyAuthError } from '../lib/format';
+import { formatMobile, friendlyAuthError, normalizeMobile } from '../lib/format';
 import { useSession } from '../lib/session';
+import { MIN_PASSWORD } from '../components/AccountForm';
 import { ErrorNote, Field, Loading } from '../components/ui';
 
-const MIN_PASSWORD = 8;
-
-/** Opened from the "choose a new password" email. The link signs the person in first. */
+/**
+ * Choose a new password. Reached from the "choose a new password" email link, or
+ * after confirming an SMS code on Reset your password. Either one signs you in first.
+ */
 export default function ResetPassword() {
   const { loading, session, shop } = useSession();
   const navigate = useNavigate();
@@ -23,10 +25,13 @@ export default function ResetPassword() {
         <h1>Choose a new password</h1>
         <ErrorNote>This link has expired or was already used.</ErrorNote>
         <p>
-          Go to <Link to="/signin">Sign in</Link>, type your email and tap <strong>Forgot password?</strong> to get a new link.
+          Go to <Link to="/forgot-password">Reset your password</Link> to get a new link or an SMS code.
         </p>
       </section>
     );
+
+  const phone = session.user.phone ? normalizeMobile(session.user.phone) : null;
+  const who = session.user.email || (phone ? formatMobile(phone) : '');
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,7 +54,7 @@ export default function ResetPassword() {
     <section className="narrow" aria-labelledby="reset-title">
       <h1 id="reset-title">Choose a new password</h1>
       <form className="card auth-form" onSubmit={submit} noValidate>
-        <p className="muted small">For {session.user.email}</p>
+        {who && <p className="muted small">For {who}</p>}
         <Field label="New password" htmlFor="new-password" hint={`At least ${MIN_PASSWORD} characters.`}>
           <input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>

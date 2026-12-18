@@ -9,6 +9,9 @@ import ListStock from './pages/ListStock';
 import AskForStock from './pages/AskForStock';
 import MyDeals from './pages/MyDeals';
 import SignIn from './pages/SignIn';
+import SignUp from './pages/SignUp';
+import VerifyMobile from './pages/VerifyMobile';
+import ForgotPassword from './pages/ForgotPassword';
 import SetupShop from './pages/SetupShop';
 import ResetPassword from './pages/ResetPassword';
 
@@ -26,9 +29,11 @@ export default function App() {
           <Route path="/list" element={<NeedShop>{(shop) => <ListStock shop={shop} />}</NeedShop>} />
           <Route path="/ask" element={<NeedShop>{(shop) => <AskForStock shop={shop} />}</NeedShop>} />
           <Route path="/deals" element={<NeedShop>{(shop) => <MyDeals shop={shop} />}</NeedShop>} />
-          <Route path="/signin" element={<SignIn mode="signin" />} />
-          <Route path="/signup" element={<SignIn mode="signup" />} />
+          <Route path="/signin" element={<SignIn />} />
+          <Route path="/signup" element={<SignUp />} />
           <Route path="/setup" element={<SetupShop />} />
+          <Route path="/verify-mobile" element={<VerifyMobile />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
         </Routes>
@@ -57,7 +62,7 @@ function Header() {
                     Signed in as <strong>{shop.name}</strong>
                   </>
                 ) : (
-                  <Link to="/setup">Finish signing up</Link>
+                  <Link to="/setup">Create your account</Link>
                 )}
               </span>
               <button type="button" className="btn btn-ghost btn-small" onClick={() => void signOut()}>
@@ -70,7 +75,7 @@ function Header() {
                 Sign in
               </Link>
               <Link className="btn btn-primary btn-small" to="/signup">
-                Sign up
+                Create account
               </Link>
             </span>
           )}
@@ -95,15 +100,15 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
       <Empty title="Sign in to continue.">
         <p>You can browse stock without an account, but listing, asking and ordering need a shop account.</p>
         <p className="actions">
-          <Link className="btn btn-primary" to="/signup">Sign up with Google</Link>
+          <Link className="btn btn-primary" to="/signup">Create account</Link>
           <Link className="btn btn-ghost" to="/signin">Sign in</Link>
         </p>
       </Empty>
     );
   if (!shop)
     return (
-      <Empty title="Finish signing up first.">
-        <Link className="btn btn-primary" to="/setup">Finish signing up</Link>
+      <Empty title="Create your StockLoop account first.">
+        <Link className="btn btn-primary" to="/setup">Create account</Link>
       </Empty>
     );
   return <>{children(shop)}</>;

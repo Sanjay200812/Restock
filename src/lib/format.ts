@@ -167,7 +167,7 @@ export function friendlyAuthError(err: unknown): string {
 
 /** Plain-English messages for phone (SMS code) sign-in errors; falls back to friendlyAuthError. */
 export function friendlyPhoneError(msg: string): string | null {
-  if (/Signups not allowed for otp|User not found/i.test(msg)) return 'No account uses this mobile number yet. Sign up first.';
+  if (/Signups not allowed for otp|User not found/i.test(msg)) return 'No account uses this mobile number yet. Create an account first.';
   if (/Token has expired or is invalid|invalid otp|otp_expired/i.test(msg)) return 'That code is wrong or has expired. Check the SMS or send a new code.';
   if (/Unsupported phone provider|phone provider|sms/i.test(msg) && /not enabled|disabled|unsupported/i.test(msg)) return 'Mobile number sign-in is not switched on yet. Use Google or email for now.';
   if (/Invalid phone number/i.test(msg)) return 'Enter a valid 10-digit mobile number.';

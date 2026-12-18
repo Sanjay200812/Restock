@@ -413,7 +413,7 @@ run('StockLoop database rules', () => {
         await expect(s.rpc('complete_signup', signup({ p_phone: '5848012345' }))).rejects.toThrow(/mobile number/);
         await expect(s.rpc('complete_signup', signup({ p_business_type: 'casino' }))).rejects.toThrow(/type of business/);
         await expect(s.rpc('complete_signup', signup({ p_area_id: ids.cafe }))).rejects.toThrow(/valid area/);
-        await expect(s.rpc('complete_signup', signup({ p_pickup_address: 'short' }))).rejects.toThrow(/pickup address/);
+        await expect(s.rpc('complete_signup', signup({ p_pickup_address: 'short' }))).rejects.toThrow(/full shop address/);
         await expect(s.rpc('complete_signup', signup({ p_shop_phone: '000' }))).rejects.toThrow(/shop phone/);
         await expect(s.rpc('complete_signup', signup({ p_gstin: 'NOTAGSTIN' }))).rejects.toThrow(/GSTIN/);
         await expect(s.rpc('complete_signup', signup({ p_accept_terms: false }))).rejects.toThrow(/agree/);
@@ -475,6 +475,56 @@ run('StockLoop database rules', () => {
       } finally {
         await s.close();
       }
+    });
+
+    it('refuses a second account with an email or mobile number that is already used', async () => {
+      const first = 'c0000000-0000-4000-8000-0000000002b1';
+      const second = 'c0000000-0000-4000-8000-0000000002b2';
+      await db.admin.query(`insert into auth.users (id, email) values ($1, 'first@test.local'), ($2, 'second@test.local') on conflict do nothing`, [first, second]);
+      const a = await Session.open(db.dbUrl, first);
+      const b = await Session.open(db.dbUrl, second);
+      try {
+        await a.rpc('complete_signup', signup({ p_shop_name: 'First Shop', p_phone: '9700011111', p_shop_phone: '' }));
+        await expect(b.rpc('complete_signup', signup({ p_shop_name: 'Second Shop', p_phone: '97000 11111', p_shop_phone: '' })))
+          .rejects.toThrow(/mobile number already exists/);
+        // A number that is verified on someone else's login counts too.
+        await db.admin.query(`update auth.users set phone = '919700022222' where id = $1`, [first]);
+        await expect(b.rpc('complete_signup', signup({ p_shop_name: 'Second Shop', p_phone: '9700022222', p_shop_phone: '' })))
+          .rejects.toThrow(/mobile number already exists/);
+        await b.rpc('complete_signup', signup({ p_shop_name: 'Second Shop', p_phone: '9700033333', p_shop_phone: '' }));
+        expect(await b.rpc('current_shop_id')).not.toBeNull();
+      } finally {
+        await a.close();
+        await b.close();
+      }
+    });
+
+    it('account_status says whether an email or mobile has an account, and how it signs in', async () => {
+      await db.admin.query(`
+        insert into auth.users (id, email, phone, encrypted_password) values
+          ('c0000000-0000-4000-8000-0000000002c1', 'pw-user@test.local', '919700044444', 'hash'),
+          ('c0000000-0000-4000-8000-0000000002c2', 'google-user@test.local', null, null),
+          ('c0000000-0000-4000-8000-0000000002c3', null, null, null)
+        on conflict do nothing`);
+      await db.admin.query(`
+        insert into public.profiles (user_id, full_name, phone, email, terms_accepted_at) values
+          ('c0000000-0000-4000-8000-0000000002c3', 'Old Phone User', '+919700055555', 'old-phone@test.local', now())
+        on conflict do nothing`);
+      const status = (q: { p_email?: string | null; p_phone?: string | null }) =>
+        anon.rpc<string>('account_status', { p_email: q.p_email ?? null, p_phone: q.p_phone ?? null });
+      // Signed-out visitors can ask (the sign-in page needs it) ...
+      expect(await status({ p_email: ' PW-User@Test.Local ' })).toBe('password');
+      expect(await status({ p_email: 'google-user@test.local' })).toBe('google');
+      expect(await status({ p_email: 'old-phone@test.local' })).toBe('mobile');
+      expect(await status({ p_email: 'nobody@test.local' })).toBe('none');
+      expect(await status({ p_email: 'not-an-email' })).toBe('invalid');
+      expect(await status({ p_phone: '97000 44444' })).toBe('verified');
+      expect(await status({ p_phone: '+91 97000 55555' })).toBe('unverified');
+      expect(await status({ p_phone: '9700066666' })).toBe('none');
+      expect(await status({ p_phone: '12345' })).toBe('invalid');
+      expect(await status({})).toBe('invalid');
+      // ... but it only ever returns one of these words, never account details.
+      await expect(anon.query('select * from auth.users')).rejects.toThrow(/permission denied/);
     });
 
     it('keeps profiles private and shows pickup contacts only to open deal partners', async () => {

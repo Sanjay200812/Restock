@@ -210,3 +210,11 @@ input, select, textarea {
 .method-switch button.on { background: var(--brand-soft); color: var(--brand-dark); }
 .method-switch button.on::before { content: '✓ '; }
 .method-switch button:focus-visible { outline: var(--focus); outline-offset: -3px; }
+.small { font-size: 0.9rem; }
+.auth-form > p { margin: 0; }
+.method-switch-3 { grid-template-columns: 1fr 1fr 1fr; }
+.method-switch-3 button { font-size: 0.92rem; padding: 0.55rem 0.3rem; }
+.optional-details { display: grid; gap: 0.9rem; }
+.optional-details[open] summary { margin-bottom: 0.9rem; }
+.optional-details summary { cursor: pointer; color: var(--brand-dark); font-weight: 600; }
+.optional-details .field + .field { margin-top: 0.9rem; }
