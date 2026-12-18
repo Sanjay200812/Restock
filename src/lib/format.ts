@@ -1,0 +1,128 @@
+import type { CancelReason, Condition, Deal, DealStatus } from './types';
+
+const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+
+export function formatRupees(value: number | string): string {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return rupee.format(Number.isFinite(n) ? n : 0).replace(/\.00$/, '');
+}
+
+export function plural(n: number, unit: string): string {
+  if (n === 1) return `${n} ${unit}`;
+  // "pack" → "packs", "box" → "boxes", "kg" stays "kg".
+  if (/^(kg|g|l|ml|m|cm)$/i.test(unit)) return `${n} ${unit}`;
+  if (/(s|x|ch|sh)$/i.test(unit)) return `${n} ${unit}es`;
+  return `${n} ${unit}s`;
+}
+
+export const conditionLabels: Record<Condition, string> = {
+  new: 'New',
+  like_new: 'Like new',
+  good: 'Good',
+  used: 'Used',
+};
+
+export const statusLabels: Record<DealStatus, string> = {
+  pending: 'Waiting for Seller',
+  held: 'Held for Pickup',
+  picked_up: 'Picked Up',
+  cancelled: 'Cancelled',
+};
+
+/** Text icon shown next to each status so it never relies on colour alone. */
+export const statusIcons: Record<DealStatus, string> = {
+  pending: '⏳',
+  held: '📦',
+  picked_up: '✔',
+  cancelled: '✖',
+};
+
+export function cancelReasonLabel(reason: CancelReason | null): string {
+  switch (reason) {
+    case 'declined':
+      return 'Declined by the seller';
+    case 'cancelled_by_buyer':
+      return 'Cancelled by the buyer';
+    case 'cancelled_by_seller':
+      return 'Cancelled by the seller';
+    default:
+      return 'Cancelled';
+  }
+}
+
+export type Role = 'buyer' | 'seller';
+
+export function roleIn(deal: Pick<Deal, 'buyer_shop_id' | 'seller_shop_id'>, myShopId: string): Role | null {
+  if (deal.seller_shop_id === myShopId) return 'seller';
+  if (deal.buyer_shop_id === myShopId) return 'buyer';
+  return null;
+}
+
+export interface NextStep {
+  /** Who needs to act next. */
+  actor: 'you' | 'other' | 'nobody';
+  text: string;
+}
+
+/** Plain-language "who needs to act next" for a deal, from the viewer's side. */
+export function nextStep(
+  deal: Pick<Deal, 'status' | 'buyer_shop_id' | 'seller_shop_id' | 'kind'>,
+  myShopId: string,
+  names: { buyer: string; seller: string } = { buyer: 'the buyer', seller: 'the seller' },
+): NextStep {
+  const role = roleIn(deal, myShopId);
+  switch (deal.status) {
+    case 'pending':
+      return role === 'seller'
+        ? { actor: 'you', text: `Your turn: accept or decline this ${deal.kind === 'swap' ? 'swap' : 'order'}.` }
+        : { actor: 'other', text: `Waiting for ${names.seller} to accept or decline.` };
+    case 'held':
+      return role === 'seller'
+        ? { actor: 'you', text: `Stock is held. When ${names.buyer} collects it, mark it as picked up.` }
+        : {
+            actor: 'you',
+            text:
+              deal.kind === 'swap'
+                ? `Go to ${names.seller} to collect it and hand over your swap items.`
+                : `Go to ${names.seller} to collect it and pay at pickup.`,
+          };
+    case 'picked_up':
+      return { actor: 'nobody', text: 'Done. Nothing more to do.' };
+    case 'cancelled':
+      return { actor: 'nobody', text: 'Cancelled. Nothing more to do.' };
+  }
+}
+
+/** Validate a quantity typed by a user. Returns an error message or null. */
+export function quantityError(raw: string, max?: number, unit = 'units'): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return 'Enter a quantity.';
+  if (!/^\d+$/.test(trimmed)) return 'Enter a whole number, like 1, 2 or 10.';
+  const n = Number(trimmed);
+  if (n <= 0) return 'Quantity must be at least 1.';
+  if (max !== undefined && n > max) return `Only ${plural(max, unit)} available.`;
+  return null;
+}
+
+/** Validate a price in rupees. Returns an error message or null. */
+export function priceError(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return 'Enter a price (0 if free).';
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return 'Enter a price like 100 or 99.50.';
+  if (Number(trimmed) > 10_000_000) return 'Price is too large.';
+  return null;
+}
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** Turn a database / network error into something a shop owner can read. */
+export function friendlyError(err: unknown): string {
+  const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach Restock. Check your internet connection and try again.';
+  if (/JWT|not authenticated|Please sign in/i.test(msg)) return 'Please sign in again.';
+  if (/invalid input syntax for type integer/i.test(msg)) return 'Enter a whole number.';
+  if (/permission denied/i.test(msg)) return 'You do not have permission to do that.';
+  return msg || 'Something went wrong. Please try again.';
+}

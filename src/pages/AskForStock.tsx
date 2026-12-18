@@ -1,0 +1,262 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { closeRequest, createRequest, getAreas, getCategories, getMatches, getMyRequests, getOtherOpenRequests, getShops } from '../lib/api';
+import { formatDateTime, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
+import type { Area, Category, Shop, StockRequest } from '../lib/types';
+import { useAsync } from '../lib/useAsync';
+import { Empty, ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
+
+export default function AskForStock({ shop }: { shop: Shop }) {
+  const areas = useAsync(getAreas, []);
+  const categories = useAsync(getCategories, []);
+  const shops = useAsync(getShops, []);
+  const mine = useAsync(() => getMyRequests(shop.id), [shop.id]);
+  const others = useAsync(() => getOtherOpenRequests(shop.id), [shop.id]);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (areas.loading || categories.loading) return <Loading />;
+  const areaName = (id: string) => areas.data?.find((a) => a.id === id)?.name ?? '';
+  const shopName = (id: string) => shops.data?.find((s) => s.id === id)?.name ?? 'A shop';
+  const catLabel = (slug: string) => categories.data?.find((c) => c.slug === slug)?.label ?? slug;
+
+  return (
+    <section aria-labelledby="ask-title">
+      <h1 id="ask-title">Ask for Stock</h1>
+      <div className="explain">
+        <p>
+          <strong>Ask for Stock</strong> posts a shortage: “we need this”. Restock then shows matching items other shops have listed.
+        </p>
+        <p>
+          It does not place an order. To buy an item that is already listed, use <strong>Order for Pickup</strong> in{' '}
+          <Link to="/">Find Stock</Link>.
+        </p>
+      </div>
+
+      <RequestForm
+        areas={areas.data ?? []}
+        categories={categories.data ?? []}
+        defaultAreaId={shop.area_id}
+        onSaved={async (msg) => {
+          setMessage(msg);
+          await mine.reload();
+        }}
+      />
+
+      <h2>Your open requests</h2>
+      <SuccessNote>{message}</SuccessNote>
+      <ErrorNote>{mine.error}</ErrorNote>
+      {mine.loading ? (
+        <Loading />
+      ) : !mine.data?.length ? (
+        <Empty title="You have no open requests." />
+      ) : (
+        <ul className="item-list">
+          {mine.data.map((r) => (
+            <RequestCard
+              key={r.id}
+              request={r}
+              areaName={areaName(r.area_id)}
+              catLabel={catLabel(r.category)}
+              shopName={shopName}
+              onClosed={async () => {
+                setMessage(`Closed your request for ${r.item_name}.`);
+                await mine.reload();
+              }}
+            />
+          ))}
+        </ul>
+      )}
+
+      <h2>Other shops are asking for</h2>
+      <p className="muted">If you have any of these, list them in List Extra Stock with the same name, unit and area so they show up as a match.</p>
+      <ErrorNote>{others.error}</ErrorNote>
+      {others.loading ? (
+        <Loading />
+      ) : !others.data?.length ? (
+        <Empty title="No other shops are asking for stock right now." />
+      ) : (
+        <ul className="simple-list">
+          {others.data.map((r) => (
+            <li key={r.id}>
+              <strong>{shopName(r.shop_id)}</strong> needs {plural(r.quantity, r.unit)} of <strong>{r.item_name}</strong> in{' '}
+              {areaName(r.area_id)} by {formatDateTime(r.needed_by)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function RequestCard({
+  request: r,
+  areaName,
+  catLabel,
+  shopName,
+  onClosed,
+}: {
+  request: StockRequest;
+  areaName: string;
+  catLabel: string;
+  shopName: (id: string) => string;
+  onClosed: () => Promise<void>;
+}) {
+  const matches = useAsync(() => getMatches(r.id), [r.id]);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <li className="card">
+      <div className="row-between">
+        <h3>
+          {plural(r.quantity, r.unit)} of {r.item_name}
+        </h3>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={async () => {
+            try {
+              await closeRequest(r.id);
+              await onClosed();
+            } catch (e) {
+              setError(friendlyError(e));
+            }
+          }}
+        >
+          Close request
+        </button>
+      </div>
+      <p className="muted">
+        {catLabel} · {areaName} · Needed by {formatDateTime(r.needed_by)}
+      </p>
+      <ErrorNote>{error || matches.error}</ErrorNote>
+      <h4>Matching listings</h4>
+      <p className="hint">
+        Same item name, category, unit and area, from other shops with at least {plural(r.quantity, r.unit)} available. Pickup windows
+        are shown for you to check — Restock does not compare them with your needed-by time.
+      </p>
+      {matches.loading ? (
+        <Loading label="Looking for matches…" />
+      ) : !matches.data?.length ? (
+        <Empty title="No matches yet.">
+          <p>We'll show matches here as soon as a nearby shop lists this item with enough stock.</p>
+        </Empty>
+      ) : (
+        <ul className="simple-list">
+          {matches.data.map((l) => (
+            <li key={l.id} className="match">
+              <span>
+                <strong>{shopName(l.shop_id)}</strong>: {plural(l.quantity_available, l.unit)} at {formatRupees(l.price_per_unit)} per{' '}
+                {l.unit}. Pickup: {l.pickup_window}
+              </span>
+              <Link className="btn btn-primary btn-small" to={`/?area=${l.area_id}&shop=${l.shop_id}`}>
+                Order for Pickup
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function RequestForm({
+  areas,
+  categories,
+  defaultAreaId,
+  onSaved,
+}: {
+  areas: Area[];
+  categories: Category[];
+  defaultAreaId: string;
+  onSaved: (msg: string) => Promise<void>;
+}) {
+  const [itemName, setItemName] = useState('');
+  const [category, setCategory] = useState('');
+  const [areaId, setAreaId] = useState(defaultAreaId);
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
+  const [neededBy, setNeededBy] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const errors = {
+    itemName: itemName.trim().length < 2 ? 'Enter the item you need.' : null,
+    category: !category ? 'Choose a category.' : null,
+    area: !areaId ? 'Choose an area.' : null,
+    quantity: quantityError(quantity),
+    unit: !unit.trim() ? 'Enter a unit, like pack or kg.' : null,
+    neededBy: !neededBy ? 'Say when you need it by.' : null,
+  };
+  const hasErrors = Object.values(errors).some(Boolean);
+  const show = (k: keyof typeof errors) => (submitted ? errors[k] : null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitted(true);
+    if (hasErrors) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await createRequest({
+        itemName: itemName.trim(),
+        category,
+        areaId,
+        quantity: Number(quantity),
+        unit: unit.trim(),
+        neededBy: new Date(neededBy).toISOString(),
+      });
+      await onSaved(`Posted: you need ${plural(Number(quantity), unit.trim())} of ${itemName.trim()}.`);
+      setItemName('');
+      setQuantity('');
+      setNeededBy('');
+      setSubmitted(false);
+    } catch (err) {
+      setError(friendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="card form-grid" onSubmit={submit} noValidate aria-labelledby="ask-form-title">
+      <h2 id="ask-form-title" className="span-all">Post what you need</h2>
+      <Field label="Item" htmlFor="r-item" error={show('itemName')}>
+        <input id="r-item" value={itemName} onChange={(e) => setItemName(e.target.value)} maxLength={120} placeholder="e.g. Takeaway boxes" />
+      </Field>
+      <Field label="Category" htmlFor="r-category" error={show('category')}>
+        <select id="r-category" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Choose…</option>
+          {categories.map((c) => (
+            <option key={c.slug} value={c.slug}>{c.label}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Area" htmlFor="r-area" error={show('area')}>
+        <select id="r-area" value={areaId} onChange={(e) => setAreaId(e.target.value)}>
+          <option value="">Choose…</option>
+          {areas.map((a) => (
+            <option key={a.id} value={a.id}>{a.name}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Quantity" htmlFor="r-qty" error={show('quantity')}>
+        <input id="r-qty" type="number" inputMode="numeric" min={1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+      </Field>
+      <Field label="Unit" htmlFor="r-unit" error={show('unit')} hint="Use the same unit sellers use, e.g. pack">
+        <input id="r-unit" value={unit} onChange={(e) => setUnit(e.target.value)} maxLength={30} />
+      </Field>
+      <Field label="Needed by" htmlFor="r-needed" error={show('neededBy')}>
+        <input id="r-needed" type="datetime-local" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+      </Field>
+      <div className="span-all">
+        {submitted && hasErrors && <ErrorNote>Please fix the highlighted fields.</ErrorNote>}
+        <ErrorNote>{error}</ErrorNote>
+        <div className="actions">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Posting…' : 'Post request'}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

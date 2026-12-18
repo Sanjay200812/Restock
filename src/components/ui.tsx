@@ -1,0 +1,119 @@
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { statusIcons, statusLabels } from '../lib/format';
+import type { DealStatus } from '../lib/types';
+
+export function StatusBadge({ status }: { status: DealStatus }) {
+  return (
+    <span className={`badge badge-${status}`}>
+      <span aria-hidden="true">{statusIcons[status]}</span> {statusLabels[status]}
+    </span>
+  );
+}
+
+/** Shows the three-step path with the current step marked in text, not just colour. */
+export function StatusSteps({ status }: { status: DealStatus }) {
+  if (status === 'cancelled') return null;
+  const steps: DealStatus[] = ['pending', 'held', 'picked_up'];
+  const current = steps.indexOf(status);
+  return (
+    <ol className="steps" aria-label="Deal progress">
+      {steps.map((s, i) => (
+        <li key={s} className={i < current ? 'done' : i === current ? 'current' : 'todo'} aria-current={i === current ? 'step' : undefined}>
+          <span aria-hidden="true">{i < current ? '✔' : i === current ? '●' : '○'}</span> {statusLabels[s]}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function ErrorNote({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return (
+    <p className="note note-error" role="alert">
+      <span aria-hidden="true">⚠ </span>
+      {children}
+    </p>
+  );
+}
+
+export function SuccessNote({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return (
+    <p className="note note-success" role="status">
+      <span aria-hidden="true">✔ </span>
+      {children}
+    </p>
+  );
+}
+
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p className="empty-title">{title}</p>
+      {children && <div className="empty-body">{children}</div>}
+    </div>
+  );
+}
+
+export function Loading({ label = 'Loading…' }: { label?: string }) {
+  return (
+    <p className="loading" role="status">
+      {label}
+    </p>
+  );
+}
+
+/** Accessible modal built on <dialog>: focus is trapped and Esc closes it. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+    d?.addEventListener('cancel', onCancel);
+    return () => d?.removeEventListener('cancel', onCancel);
+  }, [onClose]);
+  return (
+    <dialog ref={ref} className="modal" aria-labelledby={titleId}>
+      <div className="modal-head">
+        <h2 id={titleId}>{title}</h2>
+        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
+      </div>
+      <div className="modal-body">{children}</div>
+    </dialog>
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  htmlFor,
+}: {
+  label: string;
+  hint?: ReactNode;
+  error?: string | null;
+  children: ReactNode;
+  htmlFor: string;
+}) {
+  return (
+    <div className={`field${error ? ' field-invalid' : ''}`}>
+      <label htmlFor={htmlFor}>{label}</label>
+      {children}
+      {hint && <p className="hint">{hint}</p>}
+      {error && (
+        <p className="field-error" id={`${htmlFor}-error`}>
+          <span aria-hidden="true">⚠ </span>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

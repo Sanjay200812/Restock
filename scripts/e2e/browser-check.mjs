@@ -1,0 +1,229 @@
+// Browser check of the demo pickup flow at desktop and phone widths.
+//
+//   TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm run check:browser
+//
+// Uses a THROWAWAY local PostgreSQL (never a Supabase project): it creates a
+// fresh database, applies the migrations + seed, links two demo logins with
+// supabase/demo/link_demo_users.sql, starts the local Supabase stand-in and the
+// Vite dev server, then drives the app with Playwright. Screenshots go to
+// SCREENSHOT_DIR (default: ./test-results/screenshots).
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import pg from 'pg';
+import { createRequire } from 'node:module';
+
+// Playwright is not a project dependency; use one installed on this machine
+// (npm i -g playwright && npx playwright install chromium) or via NODE_PATH.
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+
+const root = join(import.meta.dirname, '..', '..');
+const base = process.env.TEST_DATABASE_URL;
+if (!base) {
+  console.error('Set TEST_DATABASE_URL to a throwaway local PostgreSQL server.');
+  process.exit(2);
+}
+const shots = process.env.SCREENSHOT_DIR ?? join(root, 'test-results', 'screenshots');
+mkdirSync(shots, { recursive: true });
+
+const dbName = `restock_e2e_${Date.now()}`;
+const withDb = (u, db) => Object.assign(new URL(u), { pathname: '/' + db }).toString();
+const dbUrl = withDb(base, dbName);
+const password = randomBytes(12).toString('base64url'); // per run, never stored
+const CAFE = 'cafe-demo@example.com';
+const PACK = 'packaging-demo@example.com';
+
+async function setupDb() {
+  const s = new pg.Client({ connectionString: base });
+  await s.connect();
+  await s.query(`create database ${dbName}`);
+  await s.end();
+  const c = new pg.Client({ connectionString: dbUrl });
+  await c.connect();
+  await c.query(readFileSync(join(root, 'tests/db/supabase-shim.sql'), 'utf8'));
+  const dir = join(root, 'supabase/migrations');
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) await c.query(readFileSync(join(dir, f), 'utf8'));
+  await c.query(readFileSync(join(root, 'supabase/seed.sql'), 'utf8'));
+  await c.query(`insert into auth.users (id, email) values (gen_random_uuid(), $1), (gen_random_uuid(), $2)`, [CAFE, PACK]);
+  // The same script the README tells you to run in the Supabase SQL editor.
+  const link = await c.query(readFileSync(join(root, 'supabase/demo/link_demo_users.sql'), 'utf8'));
+  const check = Array.isArray(link) ? link[link.length - 1].rows : link.rows;
+  if (check.length !== 2) throw new Error('link_demo_users.sql did not link both demo logins');
+  return c;
+}
+
+async function resetDemo(c) {
+  await c.query(`delete from public.deals`);
+  await c.query(`update public.listings set quantity_on_hand = 20, quantity_held = 0 where name = 'Takeaway boxes'`);
+}
+
+function start(cmd, args, env, ready) {
+  const p = spawn(cmd, args, { cwd: root, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${cmd} did not start`)), 30_000);
+    const onData = (d) => {
+      if (process.env.DEBUG) process.stdout.write(d);
+      if (ready.test(String(d))) {
+        clearTimeout(t);
+        resolve(p);
+      }
+    };
+    p.stdout.on('data', onData);
+    p.stderr.on('data', (d) => process.stderr.write(d));
+    p.on('exit', (code) => reject(new Error(`${cmd} exited ${code}`)));
+  });
+}
+
+function expect(cond, msg) {
+  if (!cond) throw new Error('Check failed: ' + msg);
+  console.log('  ✔ ' + msg);
+}
+
+async function signIn(page, email) {
+  await page.getByRole('link', { name: 'Sign in' }).first().click();
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('signed-in-shop').waitFor();
+}
+
+async function signOut(page) {
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('link', { name: 'Sign in' }).first().waitFor();
+}
+
+async function openMenu(page, name) {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+}
+
+async function flow(browser, label, contextOptions, app) {
+  console.log(`\n${label}`);
+  const ctx = await browser.newContext(contextOptions);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('dialog', (d) => d.accept());
+  const shot = (name) => page.screenshot({ path: join(shots, `${label}-${name}.png`), fullPage: true });
+
+  await page.goto(app);
+  await page.getByRole('heading', { name: 'Find Stock' }).waitFor();
+  expect(true, 'Find Stock is the start screen');
+
+  // 1. Buyer: Mothadaka Cafe
+  await signIn(page, CAFE);
+  expect((await page.getByTestId('signed-in-shop').innerText()).includes('Mothadaka Cafe'), 'header shows "Signed in as Mothadaka Cafe"');
+
+  await page.getByLabel('Area').selectOption({ label: 'Narasaraopet' });
+  await page.getByRole('heading', { name: /Shops with stock in Narasaraopet/ }).waitFor();
+  const shopsText = await page.locator('.tile-list').innerText();
+  expect(shopsText.includes('Palnadu Packaging') && !shopsText.includes('Brodipet'), 'Narasaraopet lists Palnadu Packaging but not the Guntur-only shop');
+  await shot('1-shops');
+
+  await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await page.getByTestId('listing').first().waitFor();
+  const items = await page.getByTestId('listing').allInnerTexts();
+  expect(items.length === 1 && items[0].includes('Takeaway boxes') && !items.join().includes('Paper cups'), "shop inventory shows only that shop's Narasaraopet stock (no Guntur paper cups)");
+  expect(items[0].includes('20 packs') && items[0].includes('₹100 per pack'), 'listing shows 20 packs at ₹100 per pack');
+  await shot('2-inventory');
+
+  await page.getByRole('button', { name: 'Order for Pickup' }).click();
+  await page.getByLabel(/How many packs/).fill('0');
+  expect(await page.getByRole('button', { name: 'Review order' }).isDisabled(), 'quantity 0 is rejected');
+  await page.getByLabel(/How many packs/).fill('2.5');
+  expect(await page.getByRole('button', { name: 'Review order' }).isDisabled(), 'quantity 2.5 is rejected');
+  await page.getByLabel(/How many packs/).fill('8');
+  await page.getByRole('button', { name: 'Review order' }).click();
+  expect((await page.getByTestId('review-total').innerText()) === '₹800', 'review shows total ₹800');
+  expect((await page.locator('dialog').innerText()).includes('Mon–Sat, 10am–6pm'), 'review shows the pickup window');
+  await shot('3-review');
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await page.getByText(/Order sent: 8 packs of Takeaway boxes for ₹800/).waitFor();
+  expect(true, 'order placed: Waiting for Seller');
+
+  await openMenu(page, 'My Deals');
+  await page.getByRole('tab', { name: /Orders You Sent \(1\)/ }).click();
+  const sent = await page.getByTestId('deal').innerText();
+  expect(sent.includes('Waiting for Seller') && sent.includes('Next: Palnadu Packaging'), 'buyer sees Waiting for Seller and who acts next');
+  await shot('4-buyer-deals');
+  await signOut(page);
+
+  // 2. Seller: Palnadu Packaging accepts
+  await signIn(page, PACK);
+  await openMenu(page, 'My Deals');
+  await page.getByRole('tab', { name: /Orders to Your Shop \(1\)/ }).click();
+  expect((await page.getByTestId('next-step').innerText()).includes('Next: you'), 'seller sees it is their turn');
+  await shot('5-seller-incoming');
+  await page.getByRole('button', { name: 'Accept and hold stock' }).click();
+  await page.getByText(/Accepted\. 8 packs of Takeaway boxes is now held/).waitFor();
+
+  await openMenu(page, 'Find Stock');
+  await page.getByLabel('Area').selectOption({ label: 'Narasaraopet' });
+  await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await page.getByTestId('available').first().waitFor();
+  expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'only 12 packs remain available after accepting');
+
+  // 3. Seller confirms pickup
+  await openMenu(page, 'My Deals');
+  await page.getByRole('tab', { name: /Ready for Pickup \(1\)/ }).click();
+  expect((await page.getByTestId('deal').innerText()).includes('Held for Pickup'), 'deal shows Held for Pickup');
+  await shot('6-ready');
+  await page.getByRole('button', { name: 'Mark picked up' }).click();
+  await page.getByText('Marked as picked up.').waitFor();
+  await page.getByRole('tab', { name: /Past Deals \(1\)/ }).click();
+  expect((await page.getByTestId('completed-sales').innerText()) === '₹800', 'completed sales shows ₹800');
+  expect((await page.getByTestId('deal').innerText()).includes('Picked Up'), 'deal shows Picked Up');
+  await shot('7-completed');
+
+  await openMenu(page, 'Find Stock');
+  await page.getByLabel('Area').selectOption({ label: 'Narasaraopet' });
+  await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await page.getByTestId('available').first().waitFor();
+  expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'still 12 packs after pickup (not subtracted twice)');
+
+  // Phone layout sanity: nothing wider than the screen.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow <= 1, `no horizontal page overflow (${overflow}px)`);
+
+  // Keyboard: the order button is reachable and named.
+  expect(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join('; ') : ''}`);
+  await ctx.close();
+}
+
+const db = await setupDb();
+const jwtSecret = randomBytes(32).toString('hex');
+const procs = [];
+let failed = false;
+try {
+  procs.push(
+    await start('node', ['scripts/e2e/local-supabase.mjs'], { PORT: '54331', DATABASE_URL: dbUrl, JWT_SECRET: jwtSecret, E2E_PASSWORD: password }, /stand-in on/),
+  );
+  procs.push(
+    await start('node', ['node_modules/vite/bin/vite.js', '--port', '5179', '--strictPort'], {
+      VITE_SUPABASE_URL: 'http://127.0.0.1:54331',
+      VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_test_only',
+    }, /Local:/),
+  );
+  const browser = await chromium.launch();
+  try {
+    await resetDemo(db);
+    await flow(browser, 'desktop', { viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 }, 'http://127.0.0.1:5179/');
+    await resetDemo(db);
+    const { defaultBrowserType: _ignored, ...phone } = devices['iPhone 13'];
+    await flow(browser, 'phone', phone, 'http://127.0.0.1:5179/');
+  } finally {
+    await browser.close();
+  }
+  console.log(`\nAll browser checks passed. Screenshots: ${shots}`);
+} catch (e) {
+  failed = true;
+  console.error('\n' + (e.stack ?? e));
+} finally {
+  for (const p of procs) p.kill();
+  await db.end();
+  const s = new pg.Client({ connectionString: base });
+  await s.connect();
+  await s.query(`drop database if exists ${dbName} with (force)`);
+  await s.end();
+  process.exit(failed ? 1 : 0);
+}

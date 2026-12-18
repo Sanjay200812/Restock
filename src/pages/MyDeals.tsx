@@ -1,0 +1,275 @@
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { dealAction, getMyDeals, type DealAction } from '../lib/api';
+import { groupDeals } from '../lib/deals';
+import { cancelReasonLabel, formatDateTime, formatRupees, friendlyError, nextStep, plural, roleIn } from '../lib/format';
+import type { Deal, Shop } from '../lib/types';
+import { useAsync } from '../lib/useAsync';
+import { Empty, ErrorNote, Loading, StatusBadge, StatusSteps, SuccessNote } from '../components/ui';
+
+type Tab = 'incoming' | 'outgoing' | 'ready' | 'past';
+
+const tabLabels: Record<Tab, string> = {
+  incoming: 'Orders to Your Shop',
+  outgoing: 'Orders You Sent',
+  ready: 'Ready for Pickup',
+  past: 'Past Deals',
+};
+
+export default function MyDeals({ shop }: { shop: Shop }) {
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get('tab') as Tab) || 'incoming';
+  const deals = useAsync(getMyDeals, [shop.id]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const groups = groupDeals(deals.data ?? [], shop.id);
+  const tabs: Tab[] = ['incoming', 'outgoing', 'ready', 'past'];
+
+  async function act(d: Deal, action: DealAction, confirmText: string | null, doneText: string) {
+    if (confirmText && !window.confirm(confirmText)) return;
+    setBusyId(d.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await dealAction(action, d.id);
+      setMessage(doneText);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusyId(null);
+      await deals.reload();
+    }
+  }
+
+  const list = groups[tab];
+
+  return (
+    <section aria-labelledby="deals-title">
+      <h1 id="deals-title">My Deals</h1>
+      <p className="lead">
+        Orders and swaps for <strong>{shop.name}</strong>. Each deal goes: Waiting for Seller → Held for Pickup → Picked Up.
+      </p>
+
+      <div className="summary">
+        <div className="summary-box">
+          <span className="summary-label">Completed sales</span>
+          <span className="summary-value" data-testid="completed-sales">{formatRupees(groups.completedSalesTotal)}</span>
+          <span className="summary-sub">{plural(groups.completedSales.length, 'order')} picked up and paid at pickup</span>
+        </div>
+        <div className="summary-box">
+          <span className="summary-label">Pending (not sales yet)</span>
+          <span className="summary-value">{groups.incoming.length + groups.outgoing.length + groups.ready.length}</span>
+          <span className="summary-sub">orders and swaps still open</span>
+        </div>
+      </div>
+
+      <div className="tabs" role="tablist" aria-label="Deal lists">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`tab-${t}`}
+            aria-selected={tab === t}
+            aria-controls="deals-panel"
+            className={`tab${tab === t ? ' tab-active' : ''}`}
+            onClick={() => setParams({ tab: t })}
+          >
+            {tabLabels[t]} <span className="count">({groups[t].length})</span>
+            {t === 'incoming' && groups.incoming.length > 0 && <span className="sr-only"> — needs your action</span>}
+          </button>
+        ))}
+      </div>
+
+      <div id="deals-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <SuccessNote>{message}</SuccessNote>
+        <ErrorNote>{error || deals.error}</ErrorNote>
+        {deals.loading && !deals.data ? (
+          <Loading />
+        ) : list.length === 0 ? (
+          <EmptyTab tab={tab} />
+        ) : (
+          <>
+            {tab === 'past' && groups.completedSales.length > 0 && (
+              <>
+                <h2>Completed sales</h2>
+                <ul className="item-list">
+                  {groups.completedSales.map((d) => (
+                    <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} />
+                  ))}
+                </ul>
+                {list.length > groups.completedSales.length && <h2>Other past deals</h2>}
+              </>
+            )}
+            <ul className="item-list">
+              {(tab === 'past' ? list.filter((d) => !groups.completedSales.includes(d)) : list).map((d) => (
+                <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function EmptyTab({ tab }: { tab: Tab }) {
+  switch (tab) {
+    case 'incoming':
+      return (
+        <Empty title="No orders waiting for you.">
+          <p>When another shop orders your stock, it shows up here for you to accept or decline.</p>
+        </Empty>
+      );
+    case 'outgoing':
+      return (
+        <Empty title="You haven't sent any orders that are waiting.">
+          <p>
+            <Link to="/">Find stock</Link> from nearby shops and order it for pickup.
+          </p>
+        </Empty>
+      );
+    case 'ready':
+      return <Empty title="Nothing is held for pickup right now." />;
+    case 'past':
+      return <Empty title="No finished or cancelled deals yet." />;
+  }
+}
+
+function DealCard({
+  deal: d,
+  myShopId,
+  busy,
+  act,
+}: {
+  deal: Deal;
+  myShopId: string;
+  busy: boolean;
+  act: (d: Deal, action: DealAction, confirmText: string | null, doneText: string) => Promise<void>;
+}) {
+  const role = roleIn(d, myShopId);
+  const buyer = d.buyer?.name ?? 'Buyer';
+  const seller = d.seller?.name ?? 'Seller';
+  const step = nextStep(d, myShopId, { buyer, seller });
+  const other = role === 'seller' ? buyer : seller;
+  const what = `${plural(d.quantity, d.unit)} of ${d.item_name}`;
+
+  return (
+    <li className="card deal" data-testid="deal">
+      <div className="row-between">
+        <h3>
+          {d.kind === 'swap' ? 'Swap: ' : ''}
+          {what}
+        </h3>
+        <StatusBadge status={d.status} />
+      </div>
+      <p className="muted">
+        {role === 'seller' ? `${buyer} → your shop` : `Your shop → ${seller}`} · {d.kind === 'swap' ? 'Swap' : 'Order'} placed{' '}
+        {formatDateTime(d.created_at)}
+      </p>
+      <StatusSteps status={d.status} />
+      <dl className="facts">
+        {d.kind === 'order' ? (
+          <div>
+            <dt>Total (paid at pickup)</dt>
+            <dd>
+              <strong>{formatRupees(d.total_price)}</strong> ({formatRupees(d.unit_price)} per {d.unit})
+            </dd>
+          </div>
+        ) : (
+          <div>
+            <dt>{role === 'seller' ? `${buyer} offers` : 'You offer'}</dt>
+            <dd>
+              {plural(d.offered_quantity ?? 0, d.offered_unit ?? '')} of {d.offered_item_name} (no money)
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>Pickup at</dt>
+          <dd>
+            {seller} · {d.pickup_window}
+          </dd>
+        </div>
+        <div>
+          <dt>{role === 'seller' ? 'Buyer' : 'Seller'}</dt>
+          <dd>{other}</dd>
+        </div>
+        {d.buyer_note && (
+          <div>
+            <dt>Note from buyer</dt>
+            <dd>{d.buyer_note}</dd>
+          </div>
+        )}
+        {d.status === 'cancelled' && (
+          <div>
+            <dt>Why</dt>
+            <dd>{cancelReasonLabel(d.cancel_reason)}</dd>
+          </div>
+        )}
+      </dl>
+      <p className={`next next-${step.actor}`} data-testid="next-step">
+        <span aria-hidden="true">{step.actor === 'you' ? '👉 ' : step.actor === 'other' ? '⏳ ' : ''}</span>
+        <strong>{step.actor === 'you' ? 'Next: you. ' : step.actor === 'other' ? `Next: ${other}. ` : ''}</strong>
+        {step.text}
+      </p>
+      <div className="actions">
+        {d.status === 'pending' && role === 'seller' && (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => act(d, 'accept_deal', null, `Accepted. ${what} is now held for ${buyer}.`)}
+            >
+              Accept and hold stock
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busy}
+              onClick={() => act(d, 'decline_deal', `Decline ${buyer}'s ${d.kind} for ${what}?`, 'Declined.')}
+            >
+              Decline
+            </button>
+          </>
+        )}
+        {d.status === 'held' && role === 'seller' && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() =>
+              act(
+                d,
+                'mark_picked_up',
+                `Confirm ${buyer} has collected ${what}${d.kind === 'order' ? ` and paid ${formatRupees(d.total_price)}` : ''}?`,
+                'Marked as picked up.',
+              )
+            }
+          >
+            Mark picked up
+          </button>
+        )}
+        {(d.status === 'pending' || d.status === 'held') && !(d.status === 'pending' && role === 'seller') && (
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={busy}
+            onClick={() =>
+              act(
+                d,
+                'cancel_deal',
+                `Cancel this ${d.kind}?${d.status === 'held' ? ' The held stock will be released.' : ''}`,
+                'Cancelled.',
+              )
+            }
+          >
+            Cancel {d.kind}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
