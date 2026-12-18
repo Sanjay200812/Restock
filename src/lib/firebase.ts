@@ -110,5 +110,10 @@ export function friendlyFirebaseError(err: unknown): string {
     'auth/admin-restricted-operation': 'SMS to this country is switched off in Firebase (SMS region policy).',
   };
   if (map[code]) return map[code];
-  return err instanceof Error && err.message ? err.message : 'Sign-in did not work. Please try again.';
+  if (code.startsWith('auth/api-key-not-valid') || code.startsWith('auth/invalid-api-key')) {
+    return 'Google and mobile sign-in are not available right now. Please use email and password.';
+  }
+  const msg = err instanceof Error ? err.message : '';
+  // Never show raw "Firebase: Error (auth/...)" text to shop owners.
+  return msg && !msg.startsWith('Firebase:') ? msg : 'Sign-in did not work. Please try again.';
 }

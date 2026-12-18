@@ -20,11 +20,14 @@ export default defineConfig(({ mode }) => {
 
   // Firebase web settings (public). Also accepted under the plain names Firebase's
   // console shows (apiKey, authDomain, projectId, appId), as pasted into Vercel.
+  // Values copied straight from the console's firebaseConfig snippet often keep their
+  // quotes and trailing comma ("AIza...",), so those are stripped.
+  const clean = (v?: string) => (v || '').trim().replace(/,$/, '').replace(/^["'`]|["'`]$/g, '').trim();
   const firebase = {
-    apiKey: env.VITE_FIREBASE_API_KEY || env.apiKey || '',
-    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || env.authDomain || '',
-    projectId: env.VITE_FIREBASE_PROJECT_ID || env.projectId || '',
-    appId: env.VITE_FIREBASE_APP_ID || env.appId || '',
+    apiKey: clean(env.VITE_FIREBASE_API_KEY || env.apiKey),
+    authDomain: clean(env.VITE_FIREBASE_AUTH_DOMAIN || env.authDomain),
+    projectId: clean(env.VITE_FIREBASE_PROJECT_ID || env.projectId),
+    appId: clean(env.VITE_FIREBASE_APP_ID || env.appId),
   };
 
   return {
@@ -43,7 +46,7 @@ export default defineConfig(({ mode }) => {
         const firebaseApi = firebaseSession({
           url: supabaseUrl,
           secretKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
-          projectId: env.FIREBASE_PROJECT_ID || firebase.projectId,
+          projectId: clean(env.FIREBASE_PROJECT_ID) || firebase.projectId,
         });
         server.middlewares.use('/api/firebase-session', (req, res) => { void firebaseApi(req, res); });
       },
