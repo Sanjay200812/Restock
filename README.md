@@ -44,6 +44,7 @@ A check constraint (`held ≤ on hand`) is a final guard against overselling.
 - Prices and totals are read from the database when an order is placed and saved on the deal. The browser can't send a price.
 - Quantities must be positive whole numbers. Shops can't order or swap with their own listings. Only the seller can accept, decline or mark pickup. Either shop in the deal can cancel before pickup.
 - RLS: anyone can browse areas, shops and active listings. Only signed-in users can see open stock requests. A deal is visible only to members of its buyer and seller shops. Users can see only their own membership.
+- Sign-in is Google only, through Supabase Auth. The app never handles passwords or the Google client secret. Profiles are private, and shop pickup contacts are visible only to deal partners while a deal is open.
 - The app uses only the **publishable** key. No secret or `service_role` key appears in the code or the repo.
 
 ---
@@ -77,6 +78,7 @@ Open **SQL Editor** and paste and run each file in order:
 2. `20261218000200_restock_security.sql`
 3. `20261218000300_restock_functions.sql`
 4. `20261218000400_restock_reference_data.sql` (the areas Narasaraopet, Guntur and Chilakaluripet, and the item categories)
+5. `20261218000500_restock_signup_details.sql` (profiles, shop pickup contacts, and `complete_signup`)
 
 ### 3. Load the demo data (optional, fictional)
 
@@ -87,7 +89,7 @@ In the SQL Editor, run `supabase/seed.sql`. It adds three fictional shops (**Mot
 - Brodipet Bake Supplies, Guntur: Cake boxes
 - Mothadaka Cafe, Narasaraopet: Paper straws, used for trying swaps
 
-The seed is test data only. Skip it for a real pilot.
+The seed is test data only. These shops have no logins, so nobody can accept orders sent to them. Skip it for a real pilot.
 
 ### 4. Set the environment variables
 
@@ -124,23 +126,54 @@ This app doesn't need those privileged variables in Vercel at all. If the integr
 
 Keep **Settings → Deployment Protection → Vercel Authentication** on until you're ready to go public.
 
-### Two demo logins (no passwords in git)
+### Google sign-in
 
-1. In **Authentication → Users → Add user → Create new user**, create two users, for example `cafe-demo@example.com` and `packaging-demo@example.com`. Choose your own passwords and tick *Auto Confirm User*. The passwords stay in Supabase and in your password manager only.
-2. Open `supabase/demo/link_demo_users.sql`. If you used different emails, change the two emails in it. Then run it in the SQL Editor. It links the first email to Mothadaka Cafe and the second to Palnadu Packaging, then prints both links so you can check them.
+Restock signs people in with **Google through Supabase Auth**. You don't need Firebase. Supabase talks to Google for you; you only give it a Google OAuth client.
 
-Real (non-demo) shops sign up in the app with **Create an account**, then **Set up your shop**. If email confirmation is on in your project, they must confirm their email first.
+**1. Google Cloud Console** ([console.cloud.google.com](https://console.cloud.google.com)). A Firebase project is also a Google Cloud project, so you can use that one or a new one.
+
+- **Google Auth Platform → Branding:** app name *Restock*, your support email, your developer contact email.
+- **Audience:** *External*. While it is in *Testing*, only the Google accounts you add under **Test users** can sign in. Click **Publish app** when you want anyone to sign up.
+- **Data Access:** the default `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile` scopes are enough.
+- **Clients → Create client → Web application:**
+  - *Authorized JavaScript origins:* `https://<your-app-domain>` (for example `https://restock-kappa.vercel.app`) and `http://localhost:5173`
+  - *Authorized redirect URIs:* `https://<your-project-ref>.supabase.co/auth/v1/callback` (it is shown on Supabase's Google provider page)
+- Copy the **Client ID** and **Client secret**. Paste them only into Supabase (next step), never into the code, chat or Vercel.
+
+**2. Supabase Dashboard → Authentication**
+
+- **Sign In / Providers → Google:** turn it on, paste the Client ID and Client secret, save.
+- **Sign In / Providers → Email:** turn it off, so Google is the only way in.
+- **URL Configuration:** *Site URL* = `https://<your-app-domain>`. Under *Redirect URLs* add `https://<your-app-domain>/**`, `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. For Vercel preview links, also add `https://*-<your-vercel-team-slug>.vercel.app/**`.
+
+**3. Sign up in the app.** Tap **Sign up → Continue with Google**. On the first sign-in, Restock asks for:
+
+| About you | Your shop |
+| --- | --- |
+| Full name (filled in from Google) | Shop name (shown to other shops) |
+| Mobile number (Indian, 10 digits) | Type of business |
+| | Area |
+| | Pickup address |
+| | Shop phone for pickups (optional, defaults to your mobile) |
+| | GSTIN (optional, checked for the right format) |
+
+Then a confirmation tick box. `complete_signup` saves the profile, shop, pickup contact and membership in **one transaction**, and checks every field again on the server.
+
+**Privacy:** shop name, area and type are public because they show on listings. The pickup address and phone are visible only to your own shop and to a shop you have a **waiting or held** deal with, and they are hidden again once the deal is finished. Your profile (name and mobile) is visible only to you.
 
 ---
 
 ## 60-second demo
 
-1. **Sign in** as the cafe login. The header shows *Signed in as Mothadaka Cafe*.
-2. **Find Stock** → Area **Narasaraopet** → you'll see Palnadu Packaging and Mothadaka Cafe, but not the Guntur-only shop → open **Palnadu Packaging**. Only *Takeaway boxes, 20 packs, ₹100 per pack* appears; the Guntur paper cups don't.
+You need two Google accounts (two shops). If your Google app is still in *Testing*, add both as test users.
+
+0. **Seller:** sign up with the first Google account as a shop in **Narasaraopet**. Under **List Extra Stock**, list *Takeaway boxes*, category Packaging, **20** packs at **₹100**. Sign out.
+1. **Buyer:** sign up with the second Google account as another Narasaraopet shop. The header shows *Signed in as <your shop>*.
+2. **Find Stock** → Area **Narasaraopet** → open the seller's shop. Its *Takeaway boxes, 20 packs, ₹100 per pack* appears, and only its Narasaraopet stock.
 3. Tap **Order for Pickup**, enter **8**, then **Review order**. The total is **₹800**, with the pickup window shown. Tap **Place order**.
-4. **My Deals → Orders You Sent** shows ⏳ *Waiting for Seller · Next: Palnadu Packaging*.
-5. **Sign out** and sign in as the packaging login. **My Deals → Orders to Your Shop** shows *Next: you*. Tap **Accept and hold stock**.
-6. **Find Stock → Narasaraopet → Palnadu Packaging** now shows **12 packs** available.
+4. **My Deals → Orders You Sent** shows ⏳ *Waiting for Seller · Next: <seller>*, with the seller's pickup address and phone.
+5. **Sign out**, then sign in with the seller's Google account. **My Deals → Orders to Your Shop** shows *Next: you*. Tap **Accept and hold stock**.
+6. **Find Stock → Narasaraopet → <seller>** now shows **12 packs** available.
 7. **My Deals → Ready for Pickup** → **Mark picked up**. **Past Deals** shows *Completed sales* **₹800**. Stock is still 12 packs.
 
 ---
@@ -179,7 +212,7 @@ They cover:
 
 ### Browser check (optional)
 
-`npm run check:browser` runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
+`npm run check:browser` signs up a new shop through Google sign-in and the sign-up form, then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
 
 ---
 
@@ -188,7 +221,6 @@ They cover:
 ```
 supabase/migrations/   versioned SQL: schema, RLS, inventory functions
 supabase/seed.sql      fictional demo data (kept separate from the migrations)
-supabase/demo/         link_demo_users.sql for the two demo logins
 src/lib/               Supabase client, API calls, formatting, deal grouping
 src/pages/             Find Stock, List Extra Stock, Ask for Stock, My Deals, sign-in, shop setup
 tests/unit/            pure logic tests

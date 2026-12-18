@@ -53,6 +53,21 @@ run('Restock database rules', () => {
     return rows[0] as { quantity_on_hand: number; quantity_held: number; quantity_available: number };
   }
 
+  function signup(over: Record<string, unknown> = {}) {
+    return {
+      p_full_name: 'Lakshmi Devi',
+      p_phone: '9848012345',
+      p_shop_name: 'Sattenapalli Stores',
+      p_business_type: 'grocery',
+      p_area_id: ids.guntur,
+      p_pickup_address: 'Door 12, Station Road, Sattenapalli',
+      p_shop_phone: '9848012345',
+      p_gstin: '',
+      p_accept_terms: true,
+      ...over,
+    };
+  }
+
   async function deal(id: string) {
     const { rows } = await db.admin.query('select * from public.deals where id = $1', [id]);
     return rows[0];
@@ -372,20 +387,88 @@ run('Restock database rules', () => {
     it('a user sees only their own membership and can only join one shop', async () => {
       const { rows } = await cafe.query('select shop_id from public.shop_members');
       expect(rows).toEqual([{ shop_id: ids.cafe }]);
-      await expect(cafe.rpc('create_shop', { p_name: 'Second Shop', p_area_id: ids.guntur })).rejects.toThrow(/already belong/);
+      await expect(cafe.rpc('complete_signup', signup({ p_shop_name: 'Second Shop' }))).rejects.toThrow(/already belong/);
     });
 
-    it('a new user can create exactly one shop', async () => {
-      const newUser = 'c0000000-0000-4000-8000-0000000000aa';
-      await db.admin.query(`insert into auth.users (id, email) values ($1, 'new@test.local') on conflict do nothing`, [newUser]);
-      const s = await Session.open(db.dbUrl, newUser);
+    it('the old create_shop function is gone; sign-up goes through complete_signup', async () => {
+      await expect(outsider.rpc('create_shop', { p_name: 'X Shop', p_area_id: ids.guntur })).rejects.toThrow(/does not exist/);
+      await expect(anon.rpc('complete_signup', signup())).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  describe('Sign-up details', () => {
+    let n = 0;
+    async function newUser() {
+      const id = `c0000000-0000-4000-8000-0000000001${String(++n).padStart(2, '0')}`;
+      await db.admin.query(`insert into auth.users (id, email) values ($1, $2) on conflict do nothing`, [id, `new${n}@test.local`]);
+      return Session.open(db.dbUrl, id);
+    }
+
+    it('rejects missing or invalid details', async () => {
+      const s = await newUser();
       try {
-        await expect(s.rpc('create_shop', { p_name: 'palnadu  PACKAGING', p_area_id: ids.guntur })).rejects.toThrow(/already exists/);
-        const shopId = await s.rpc<string>('create_shop', { p_name: 'Sattenapalli Stores', p_area_id: ids.guntur });
-        expect(await s.rpc('current_shop_id')).toBe(shopId);
+        await expect(s.rpc('complete_signup', signup({ p_full_name: ' ' }))).rejects.toThrow(/full name/);
+        await expect(s.rpc('complete_signup', signup({ p_phone: '12345' }))).rejects.toThrow(/mobile number/);
+        await expect(s.rpc('complete_signup', signup({ p_phone: '5848012345' }))).rejects.toThrow(/mobile number/);
+        await expect(s.rpc('complete_signup', signup({ p_business_type: 'casino' }))).rejects.toThrow(/type of business/);
+        await expect(s.rpc('complete_signup', signup({ p_area_id: ids.cafe }))).rejects.toThrow(/valid area/);
+        await expect(s.rpc('complete_signup', signup({ p_pickup_address: 'short' }))).rejects.toThrow(/pickup address/);
+        await expect(s.rpc('complete_signup', signup({ p_shop_phone: '000' }))).rejects.toThrow(/shop phone/);
+        await expect(s.rpc('complete_signup', signup({ p_gstin: 'NOTAGSTIN' }))).rejects.toThrow(/GSTIN/);
+        await expect(s.rpc('complete_signup', signup({ p_accept_terms: false }))).rejects.toThrow(/agree/);
+        await expect(s.rpc('complete_signup', signup({ p_shop_name: 'palnadu  PACKAGING' }))).rejects.toThrow(/already exists/);
+        // Nothing was half-saved.
+        expect((await s.query('select * from public.profiles')).rowCount).toBe(0);
+        expect(await s.rpc('current_shop_id')).toBeNull();
       } finally {
         await s.close();
       }
+    });
+
+    it('saves profile, shop, contact and membership together, and normalizes phone and GSTIN', async () => {
+      const s = await newUser();
+      try {
+        const shopId = await s.rpc<string>('complete_signup', signup({
+          p_phone: '098480 12345', p_shop_phone: '', p_gstin: ' 37abcde1234f1z5 ',
+        }));
+        expect(await s.rpc('current_shop_id')).toBe(shopId);
+        const profile = (await s.query('select full_name, phone from public.profiles')).rows;
+        expect(profile).toEqual([{ full_name: 'Lakshmi Devi', phone: '+919848012345' }]);
+        const contact = (await s.query('select pickup_address, phone, gstin from public.shop_contacts where shop_id = $1', [shopId])).rows[0];
+        expect(contact).toEqual({ pickup_address: 'Door 12, Station Road, Sattenapalli', phone: '+919848012345', gstin: '37ABCDE1234F1Z5' });
+        const shop = (await anon.query('select name, business_type from public.shops where id = $1', [shopId])).rows[0];
+        expect(shop).toEqual({ name: 'Sattenapalli Stores', business_type: 'grocery' });
+        // Browser roles cannot write these tables directly.
+        await expect(s.query(`update public.shop_contacts set phone = '+919999999999'`)).rejects.toThrow(/permission denied/);
+        await expect(s.query(`update public.profiles set full_name = 'X'`)).rejects.toThrow(/permission denied/);
+      } finally {
+        await s.close();
+      }
+    });
+
+    it('keeps profiles private and shows pickup contacts only to open deal partners', async () => {
+      // Profiles: only your own.
+      await db.admin.query(
+        `insert into public.profiles (user_id, full_name, phone, terms_accepted_at) values ($1, 'Cafe Owner', '+919000000011', now())
+         on conflict do nothing`, [ids.cafeUser]);
+      expect((await packaging.query('select * from public.profiles')).rowCount).toBe(0);
+      expect((await anon.query('select * from public.profiles').catch(() => ({ rowCount: -1 }))).rowCount).toBe(-1);
+
+      const contactOf = async (s: Session, shop: string) =>
+        (await s.query('select phone from public.shop_contacts where shop_id = $1', [shop])).rowCount;
+      expect(await contactOf(cafe, ids.cafe)).toBe(1); // own shop
+      expect(await contactOf(cafe, ids.packaging)).toBe(0); // no deal yet
+      await expect(anon.query('select * from public.shop_contacts')).rejects.toThrow(/permission denied/);
+
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 2 });
+      expect(await contactOf(cafe, ids.packaging)).toBe(1); // waiting: both sides see each other
+      expect(await contactOf(packaging, ids.cafe)).toBe(1);
+      expect(await contactOf(bakery, ids.cafe)).toBe(0); // not part of the deal
+
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      expect(await contactOf(cafe, ids.packaging)).toBe(1); // held
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      expect(await contactOf(cafe, ids.packaging)).toBe(0); // finished: hidden again
     });
   });
 

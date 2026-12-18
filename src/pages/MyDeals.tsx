@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { dealAction, getMyDeals, type DealAction } from '../lib/api';
+import { dealAction, getContacts, getMyDeals, type DealAction } from '../lib/api';
 import { groupDeals } from '../lib/deals';
-import { cancelReasonLabel, formatDateTime, formatRupees, friendlyError, nextStep, plural, roleIn } from '../lib/format';
-import type { Deal, Shop } from '../lib/types';
+import { cancelReasonLabel, formatDateTime, formatMobile, formatRupees, friendlyError, nextStep, plural, roleIn } from '../lib/format';
+import type { Deal, Shop, ShopContact } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Loading, StatusBadge, StatusSteps, SuccessNote } from '../components/ui';
 
@@ -20,6 +20,15 @@ export default function MyDeals({ shop }: { shop: Shop }) {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'incoming';
   const deals = useAsync(getMyDeals, [shop.id]);
+  // Pickup address and phone of the other shop, for deals that are still open.
+  const partnerIds = [
+    ...new Set(
+      (deals.data ?? [])
+        .filter((d) => d.status === 'pending' || d.status === 'held')
+        .map((d) => (d.buyer_shop_id === shop.id ? d.seller_shop_id : d.buyer_shop_id)),
+    ),
+  ].sort();
+  const contacts = useAsync(() => getContacts(partnerIds), [partnerIds.join(',')]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -97,7 +106,7 @@ export default function MyDeals({ shop }: { shop: Shop }) {
                 <h2>Completed sales</h2>
                 <ul className="item-list">
                   {groups.completedSales.map((d) => (
-                    <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} />
+                    <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} contacts={contacts.data ?? {}} />
                   ))}
                 </ul>
                 {list.length > groups.completedSales.length && <h2>Other past deals</h2>}
@@ -105,7 +114,7 @@ export default function MyDeals({ shop }: { shop: Shop }) {
             )}
             <ul className="item-list">
               {(tab === 'past' ? list.filter((d) => !groups.completedSales.includes(d)) : list).map((d) => (
-                <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} />
+                <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} contacts={contacts.data ?? {}} />
               ))}
             </ul>
           </>
@@ -143,10 +152,12 @@ function DealCard({
   myShopId,
   busy,
   act,
+  contacts,
 }: {
   deal: Deal;
   myShopId: string;
   busy: boolean;
+  contacts: Record<string, ShopContact>;
   act: (d: Deal, action: DealAction, confirmText: string | null, doneText: string) => Promise<void>;
 }) {
   const role = roleIn(d, myShopId);
@@ -155,6 +166,9 @@ function DealCard({
   const step = nextStep(d, myShopId, { buyer, seller });
   const other = role === 'seller' ? buyer : seller;
   const what = `${plural(d.quantity, d.unit)} of ${d.item_name}`;
+  const open = d.status === 'pending' || d.status === 'held';
+  const sellerContact = open && role !== 'seller' ? contacts[d.seller_shop_id] : undefined;
+  const otherContact = open ? contacts[role === 'seller' ? d.buyer_shop_id : d.seller_shop_id] : undefined;
 
   return (
     <li className="card deal" data-testid="deal">
@@ -190,11 +204,25 @@ function DealCard({
           <dt>Pickup at</dt>
           <dd>
             {seller} · {d.pickup_window}
+            {sellerContact && (
+              <>
+                <br />
+                {sellerContact.pickup_address}
+              </>
+            )}
           </dd>
         </div>
         <div>
           <dt>{role === 'seller' ? 'Buyer' : 'Seller'}</dt>
-          <dd>{other}</dd>
+          <dd className="contact">
+            {other}
+            {otherContact && (
+              <>
+                {' · '}
+                <a href={`tel:${otherContact.phone}`}>{formatMobile(otherContact.phone)}</a>
+              </>
+            )}
+          </dd>
         </div>
         {d.buyer_note && (
           <div>

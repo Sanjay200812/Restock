@@ -1,78 +1,94 @@
 import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { friendlyError } from '../lib/format';
 import { useSession } from '../lib/session';
-import { ErrorNote, Field, SuccessNote } from '../components/ui';
+import { ErrorNote, Loading } from '../components/ui';
 
-export default function SignIn() {
-  const { session } = useSession();
-  const navigate = useNavigate();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+/**
+ * Sign in and sign up both use Google. Signing up is the same Google step,
+ * followed by a short form about you and your shop (see SetupShop).
+ */
+export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
+  const { loading, session, shop } = useSession();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  // Supabase puts an error in the address bar if Google sign-in was cancelled or failed.
+  const [error, setError] = useState<string | null>(() => {
+    const p = new URLSearchParams(window.location.search);
+    const msg = p.get('error_description') || p.get('error');
+    return msg ? `Google sign-in did not finish: ${msg}` : null;
+  });
 
-  if (session) return <Navigate to="/" replace />;
+  if (loading) return <Loading />;
+  if (session) return <Navigate to={shop ? '/' : '/setup'} replace />;
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function continueWithGoogle() {
     setBusy(true);
     setError(null);
-    setInfo(null);
     try {
-      if (mode === 'signin') {
-        const { error } = await db().auth.signInWithPassword({ email: email.trim(), password });
-        if (error) throw error;
-        navigate('/');
-      } else {
-        const { data, error } = await db().auth.signUp({ email: email.trim(), password });
-        if (error) throw error;
-        if (data.session) navigate('/setup');
-        else setInfo('Account created. Check your email to confirm it, then sign in.');
-      }
+      const { error } = await db().auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          // Come back to this page; it then sends you on to Find Stock or to finish signing up.
+          redirectTo: `${window.location.origin}/${mode === 'signup' ? 'signup' : 'signin'}`,
+          queryParams: { prompt: 'select_account' },
+        },
+      });
+      if (error) throw error;
+      // The browser is now on its way to Google.
     } catch (err) {
-      const msg = friendlyError(err);
-      setError(/Invalid login credentials/i.test(msg) ? 'Email or password is wrong.' : msg);
-    } finally {
+      setError(friendlyError(err));
       setBusy(false);
     }
   }
 
+  const signup = mode === 'signup';
   return (
     <section className="narrow" aria-labelledby="signin-title">
-      <h1 id="signin-title">{mode === 'signin' ? 'Sign in to your shop' : 'Create a shop account'}</h1>
-      <form className="card" onSubmit={submit}>
-        <Field label="Email" htmlFor="email">
-          <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label="Password" htmlFor="password" hint={mode === 'signup' ? 'At least 8 characters.' : undefined}>
-          <input
-            id="password"
-            type="password"
-            autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-            required
-            minLength={mode === 'signup' ? 8 : undefined}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </Field>
+      <h1 id="signin-title">{signup ? 'Create your Restock account' : 'Sign in to Restock'}</h1>
+      <div className="card auth-card">
+        {signup ? (
+          <>
+            <p>It takes two steps:</p>
+            <ol className="steps-list">
+              <li>Continue with your Google account.</li>
+              <li>Tell us your name, mobile number and your shop's details: name, type of business, area and pickup address.</li>
+            </ol>
+          </>
+        ) : (
+          <p>Use the Google account you signed up with.</p>
+        )}
         <ErrorNote>{error}</ErrorNote>
-        <SuccessNote>{info}</SuccessNote>
-        <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}
-          </button>
-        </div>
-      </form>
-      <p>
-        {mode === 'signin' ? 'New to Restock? ' : 'Already have an account? '}
-        <button type="button" className="link" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
-          {mode === 'signin' ? 'Create an account' : 'Sign in instead'}
+        <button type="button" className="btn btn-google" onClick={() => void continueWithGoogle()} disabled={busy}>
+          <GoogleMark />
+          {busy ? 'Opening Google…' : 'Continue with Google'}
         </button>
+        <p className="muted small">
+          We only get your name, email and profile picture from Google. We never see your Google password.
+        </p>
+      </div>
+      <p>
+        {signup ? (
+          <>
+            Already have an account? <Link to="/signin">Sign in</Link>
+          </>
+        ) : (
+          <>
+            New to Restock? <Link to="/signup">Sign up</Link>
+          </>
+        )}
       </p>
     </section>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.5 17.6 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z" />
+      <path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.8-6.1z" />
+      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.4 0-11.7-4-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z" />
+    </svg>
   );
 }

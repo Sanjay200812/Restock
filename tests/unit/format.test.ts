@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRupees, nextStep, plural, priceError, quantityError, statusLabels } from '../../src/lib/format';
+import { formatMobile, formatRupees, gstinError, nextStep, normalizeMobile, plural, priceError, quantityError, statusLabels } from '../../src/lib/format';
 
 const deal = (status: 'pending' | 'held' | 'picked_up' | 'cancelled', kind: 'order' | 'swap' = 'order') => ({
   status,
@@ -71,5 +71,23 @@ describe('nextStep: who acts next', () => {
   it('finished deals need nobody', () => {
     expect(nextStep(deal('picked_up'), 'seller').actor).toBe('nobody');
     expect(nextStep(deal('cancelled'), 'buyer').actor).toBe('nobody');
+  });
+});
+
+describe('sign-up field checks', () => {
+  it('accepts Indian mobile numbers in common forms and rejects others', () => {
+    expect(normalizeMobile('9848012345')).toBe('+919848012345');
+    expect(normalizeMobile('098480 12345')).toBe('+919848012345');
+    expect(normalizeMobile('+91 98480-12345')).toBe('+919848012345');
+    expect(normalizeMobile('5848012345')).toBeNull();
+    expect(normalizeMobile('98480')).toBeNull();
+    expect(normalizeMobile('')).toBeNull();
+    expect(formatMobile('+919848012345')).toBe('+91 98480 12345');
+  });
+
+  it('treats GSTIN as optional but checks its shape when given', () => {
+    expect(gstinError('')).toBeNull();
+    expect(gstinError(' 37abcde1234f1z5 ')).toBeNull();
+    expect(gstinError('37ABCDE1234F1Z')).toMatch(/15 characters/);
   });
 });

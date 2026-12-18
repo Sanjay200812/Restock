@@ -17,11 +17,24 @@ export default function FindStock() {
   const setArea = (id: string) => setParams(id ? { area: id } : {});
   const setShop = (id: string) => setParams(id ? { area: areaId, shop: id } : { area: areaId });
   const areaName = areas.data?.find((a) => a.id === areaId)?.name;
+  const { loading, session } = useSession();
 
   return (
     <section aria-labelledby="find-title">
       <h1 id="find-title">Find Stock</h1>
       <p className="lead">Choose your area, pick a nearby shop, and order exactly what you need. You pay the seller at pickup.</p>
+      {!loading && !session && (
+        <div className="get-started">
+          <p>
+            <strong>New here?</strong> Anyone can browse. To order, list your extra stock or offer swaps, sign up with Google and add
+            your shop's details. It takes about a minute.
+          </p>
+          <p className="actions">
+            <Link className="btn btn-primary" to="/signup">Get started</Link>
+            <Link className="btn btn-ghost" to="/signin">I already have an account</Link>
+          </p>
+        </div>
+      )}
 
       <ol className="flow" aria-label="Steps">
         <li className={areaId ? 'done' : 'current'}>1. Area{areaName ? `: ${areaName}` : ''}</li>
@@ -201,7 +214,7 @@ function Inventory({
                 </Link>
               ) : !myShop ? (
                 <Link className="btn btn-primary" to="/setup">
-                  Set up your shop to order
+                  Finish signing up to order
                 </Link>
               ) : (
                 <>

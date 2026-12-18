@@ -25,7 +25,8 @@ export default function App() {
           <Route path="/list" element={<NeedShop>{(shop) => <ListStock shop={shop} />}</NeedShop>} />
           <Route path="/ask" element={<NeedShop>{(shop) => <AskForStock shop={shop} />}</NeedShop>} />
           <Route path="/deals" element={<NeedShop>{(shop) => <MyDeals shop={shop} />}</NeedShop>} />
-          <Route path="/signin" element={<SignIn />} />
+          <Route path="/signin" element={<SignIn mode="signin" />} />
+          <Route path="/signup" element={<SignIn mode="signup" />} />
           <Route path="/setup" element={<SetupShop />} />
           <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
         </Routes>
@@ -54,7 +55,7 @@ function Header() {
                     Signed in as <strong>{shop.name}</strong>
                   </>
                 ) : (
-                  <Link to="/setup">Set up your shop</Link>
+                  <Link to="/setup">Finish signing up</Link>
                 )}
               </span>
               <button type="button" className="btn btn-ghost btn-small" onClick={() => void signOut()}>
@@ -62,9 +63,14 @@ function Header() {
               </button>
             </>
           ) : (
-            <Link className="btn btn-primary btn-small" to="/signin">
-              Sign in
-            </Link>
+            <span className="header-actions">
+              <Link className="btn btn-ghost btn-small" to="/signin">
+                Sign in
+              </Link>
+              <Link className="btn btn-primary btn-small" to="/signup">
+                Sign up
+              </Link>
+            </span>
           )}
         </div>
       </div>
@@ -85,14 +91,17 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
   if (!session)
     return (
       <Empty title="Sign in to continue.">
-        <p>You can browse stock without an account, but listing, asking and ordering need a shop login.</p>
-        <Link className="btn btn-primary" to="/signin">Sign in</Link>
+        <p>You can browse stock without an account, but listing, asking and ordering need a shop account.</p>
+        <p className="actions">
+          <Link className="btn btn-primary" to="/signup">Sign up with Google</Link>
+          <Link className="btn btn-ghost" to="/signin">Sign in</Link>
+        </p>
       </Empty>
     );
   if (!shop)
     return (
-      <Empty title="Set up your shop first.">
-        <Link className="btn btn-primary" to="/setup">Set up your shop</Link>
+      <Empty title="Finish signing up first.">
+        <Link className="btn btn-primary" to="/setup">Finish signing up</Link>
       </Empty>
     );
   return <>{children(shop)}</>;

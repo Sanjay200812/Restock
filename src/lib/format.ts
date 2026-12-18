@@ -126,3 +126,27 @@ export function friendlyError(err: unknown): string {
   if (/permission denied/i.test(msg)) return 'You do not have permission to do that.';
   return msg || 'Something went wrong. Please try again.';
 }
+
+/** Same rules as public.normalize_in_mobile() in the database: an Indian mobile number, returned as +91XXXXXXXXXX. */
+export function normalizeMobile(input: string): string | null {
+  const d = input.replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
+  if (/^0[6-9]\d{9}$/.test(d)) return '+91' + d.slice(1);
+  if (/^91[6-9]\d{9}$/.test(d)) return '+' + d;
+  return null;
+}
+
+/** "+919848012345" → "+91 98480 12345" */
+export function formatMobile(e164: string): string {
+  const m = /^\+91(\d{5})(\d{5})$/.exec(e164);
+  return m ? `+91 ${m[1]} ${m[2]}` : e164;
+}
+
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+/** GSTIN is optional. Returns an error message, or null when it is empty or looks valid. */
+export function gstinError(input: string): string | null {
+  const v = input.replace(/\s/g, '').toUpperCase();
+  if (!v) return null;
+  return GSTIN.test(v) ? null : 'GSTIN should be 15 characters, like 37ABCDE1234F1Z5. Leave it empty if you do not have one.';
+}

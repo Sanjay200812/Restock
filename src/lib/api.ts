@@ -1,5 +1,5 @@
 import { db } from './supabase';
-import type { Area, Category, Condition, Deal, Listing, Shop, StockRequest } from './types';
+import type { Area, Category, Condition, Deal, Listing, Shop, ShopContact, StockRequest } from './types';
 
 function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -98,8 +98,45 @@ export async function archiveListing(id: string): Promise<void> {
   unwrap(await db().rpc('archive_listing', { p_listing_id: id }));
 }
 
-export async function createShop(name: string, areaId: string): Promise<string> {
-  return unwrap(await db().rpc('create_shop', { p_name: name, p_area_id: areaId }));
+export interface SignupInput {
+  fullName: string;
+  phone: string;
+  shopName: string;
+  businessType: string;
+  areaId: string;
+  pickupAddress: string;
+  shopPhone: string;
+  gstin: string;
+  acceptTerms: boolean;
+}
+
+/** Saves the profile, shop, pickup contact and membership in one database transaction. */
+export async function completeSignup(i: SignupInput): Promise<string> {
+  return unwrap(
+    await db().rpc('complete_signup', {
+      p_full_name: i.fullName,
+      p_phone: i.phone,
+      p_shop_name: i.shopName,
+      p_business_type: i.businessType,
+      p_area_id: i.areaId,
+      p_pickup_address: i.pickupAddress,
+      p_shop_phone: i.shopPhone,
+      p_gstin: i.gstin,
+      p_accept_terms: i.acceptTerms,
+    }),
+  );
+}
+
+/**
+ * Pickup contacts for the given shops. Row Level Security only returns your own
+ * shop's contact and those of shops you have a waiting or held deal with.
+ */
+export async function getContacts(shopIds: string[]): Promise<Record<string, ShopContact>> {
+  if (shopIds.length === 0) return {};
+  const rows = unwrap(
+    await db().from('shop_contacts').select('shop_id, pickup_address, phone').in('shop_id', shopIds),
+  ) as ShopContact[];
+  return Object.fromEntries(rows.map((r) => [r.shop_id, r]));
 }
 
 export async function placeOrder(listingId: string, quantity: number, note: string): Promise<string> {

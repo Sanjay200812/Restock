@@ -11,7 +11,11 @@ export const isConfigured = Boolean(url && key);
  * limited by Row Level Security and the database functions' own checks.
  */
 export const supabase: SupabaseClient | null = isConfigured
-  ? createClient(url!, key!, { auth: { persistSession: true, autoRefreshToken: true } })
+  ? createClient(url!, key!, {
+      // PKCE: after Google sign-in, Supabase sends back a one-time code that only
+      // this browser can exchange, instead of putting tokens in the URL.
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+    })
   : null;
 
 export function db(): SupabaseClient {
