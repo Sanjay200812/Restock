@@ -178,3 +178,35 @@ input, select, textarea {
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+
+/* ---- Sign in / sign up ---- */
+.auth-card { display: grid; gap: 0.9rem; }
+.auth-card > p { margin: 0; }
+.steps-list { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.3rem; }
+.small { font-size: 0.85rem; margin: 0; }
+.btn-google {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem;
+  background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 600; width: 100%;
+}
+.btn-google:hover:not(:disabled) { background: #f6f8fc; }
+.signup-form { display: grid; gap: 1.1rem; }
+.signup-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 0.9rem; min-width: 0; }
+.signup-form legend { font-weight: 700; font-size: 1.05rem; padding: 0; margin-bottom: 0.4rem; }
+.signup-form textarea { resize: vertical; }
+.check-row { display: flex; gap: 0.6rem; align-items: flex-start; }
+.check-row input { width: 1.2rem; height: 1.2rem; margin-top: 0.15rem; flex: none; }
+.header-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.contact a { white-space: nowrap; }
+.get-started { background: var(--info-soft); border: 1px solid #bcd3ee; border-radius: var(--radius); padding: 0.8rem 1rem; margin: 0.75rem 0 1rem; }
+.get-started p { margin: 0 0 0.6rem; }
+.get-started .actions { margin: 0; justify-content: flex-start; }
+.auth-form { display: grid; gap: 0.9rem; }
+.auth-form .actions { align-items: center; justify-content: space-between; margin-top: 0; }
+.divider { display: flex; align-items: center; gap: 0.75rem; color: var(--muted); font-size: 0.9rem; }
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.method-switch { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.method-switch button { background: var(--surface); border: 0; padding: 0.55rem; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.method-switch button + button { border-left: 1px solid var(--line); }
+.method-switch button.on { background: var(--brand-soft); color: var(--brand-dark); }
+.method-switch button.on::before { content: '✓ '; }
+.method-switch button:focus-visible { outline: var(--focus); outline-offset: -3px; }

@@ -1,14 +1,21 @@
--- Restock demo/test seed data. FICTIONAL shops only. Not part of the migrations.
+-- StockLoop demo/test seed data. FICTIONAL shops only. Not part of the migrations.
 -- Safe to run more than once. Do not run this on a project with real shops
 -- unless you want these demo shops to appear in the catalogue.
 
 -- Areas and categories come from migration 20261218000400_restock_reference_data.sql.
 
-insert into public.shops (id, name, area_id) values
-  ('5a000000-0000-4000-8000-000000000001', 'Mothadaka Cafe',        'a0000000-0000-4000-8000-000000000001'),
-  ('5a000000-0000-4000-8000-000000000002', 'Palnadu Packaging',     'a0000000-0000-4000-8000-000000000001'),
-  ('5a000000-0000-4000-8000-000000000003', 'Brodipet Bake Supplies','a0000000-0000-4000-8000-000000000002')
+insert into public.shops (id, name, area_id, business_type) values
+  ('5a000000-0000-4000-8000-000000000001', 'Mothadaka Cafe',        'a0000000-0000-4000-8000-000000000001', 'cafe_restaurant'),
+  ('5a000000-0000-4000-8000-000000000002', 'Palnadu Packaging',     'a0000000-0000-4000-8000-000000000001', 'packaging_supplier'),
+  ('5a000000-0000-4000-8000-000000000003', 'Brodipet Bake Supplies','a0000000-0000-4000-8000-000000000002', 'bakery')
 on conflict (id) do nothing;
+
+-- Fictional pickup contacts (made-up addresses and numbers).
+insert into public.shop_contacts (shop_id, pickup_address, phone) values
+  ('5a000000-0000-4000-8000-000000000001', 'Shop 4, Main Road, near Clock Tower, Narasaraopet', '+919000000001'),
+  ('5a000000-0000-4000-8000-000000000002', 'Godown 2, Market Yard Road, Narasaraopet',         '+919000000002'),
+  ('5a000000-0000-4000-8000-000000000003', '2nd Line, Brodipet, Guntur',                        '+919000000003')
+on conflict (shop_id) do nothing;
 
 insert into public.listings
   (id, shop_id, area_id, name, category, condition, unit, price_per_unit, quantity_on_hand, pickup_window, notes)

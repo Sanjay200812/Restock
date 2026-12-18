@@ -24,7 +24,7 @@ export default function AskForStock({ shop }: { shop: Shop }) {
       <h1 id="ask-title">Ask for Stock</h1>
       <div className="explain">
         <p>
-          <strong>Ask for Stock</strong> posts a shortage: “we need this”. Restock then shows matching items other shops have listed.
+          <strong>Ask for Stock</strong> posts a shortage: “we need this”. StockLoop then shows matching items other shops have listed.
         </p>
         <p>
           It does not place an order. To buy an item that is already listed, use <strong>Order for Pickup</strong> in{' '}
@@ -131,7 +131,7 @@ function RequestCard({
       <h4>Matching listings</h4>
       <p className="hint">
         Same item name, category, unit and area, from other shops with at least {plural(r.quantity, r.unit)} available. Pickup windows
-        are shown for you to check — Restock does not compare them with your needed-by time.
+        are shown for you to check — StockLoop does not compare them with your needed-by time.
       </p>
       {matches.loading ? (
         <Loading label="Looking for matches…" />

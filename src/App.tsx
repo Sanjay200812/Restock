@@ -10,6 +10,7 @@ import AskForStock from './pages/AskForStock';
 import MyDeals from './pages/MyDeals';
 import SignIn from './pages/SignIn';
 import SetupShop from './pages/SetupShop';
+import ResetPassword from './pages/ResetPassword';
 
 export default function App() {
   if (!isConfigured) return <NotConfigured />;
@@ -25,12 +26,14 @@ export default function App() {
           <Route path="/list" element={<NeedShop>{(shop) => <ListStock shop={shop} />}</NeedShop>} />
           <Route path="/ask" element={<NeedShop>{(shop) => <AskForStock shop={shop} />}</NeedShop>} />
           <Route path="/deals" element={<NeedShop>{(shop) => <MyDeals shop={shop} />}</NeedShop>} />
-          <Route path="/signin" element={<SignIn />} />
+          <Route path="/signin" element={<SignIn mode="signin" />} />
+          <Route path="/signup" element={<SignIn mode="signup" />} />
           <Route path="/setup" element={<SetupShop />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
         </Routes>
       </main>
-      <footer className="container footer">Restock · Payment happens offline at pickup. Restock never takes money.</footer>
+      <footer className="container footer">StockLoop · Payment happens offline at pickup. StockLoop never takes money.</footer>
     </>
   );
 }
@@ -41,7 +44,7 @@ function Header() {
     <header className="site-header">
       <div className="container header-inner">
         <Link to="/" className="brand">
-          <span className="brand-name">Restock</span>
+          <span className="brand-name">StockLoop</span>
           <span className="brand-tag">Buy, sell or swap extra stock with nearby shops.</span>
         </Link>
         <div className="account" aria-live="polite">
@@ -54,7 +57,7 @@ function Header() {
                     Signed in as <strong>{shop.name}</strong>
                   </>
                 ) : (
-                  <Link to="/setup">Set up your shop</Link>
+                  <Link to="/setup">Finish signing up</Link>
                 )}
               </span>
               <button type="button" className="btn btn-ghost btn-small" onClick={() => void signOut()}>
@@ -62,9 +65,14 @@ function Header() {
               </button>
             </>
           ) : (
-            <Link className="btn btn-primary btn-small" to="/signin">
-              Sign in
-            </Link>
+            <span className="header-actions">
+              <Link className="btn btn-ghost btn-small" to="/signin">
+                Sign in
+              </Link>
+              <Link className="btn btn-primary btn-small" to="/signup">
+                Sign up
+              </Link>
+            </span>
           )}
         </div>
       </div>
@@ -85,14 +93,17 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
   if (!session)
     return (
       <Empty title="Sign in to continue.">
-        <p>You can browse stock without an account, but listing, asking and ordering need a shop login.</p>
-        <Link className="btn btn-primary" to="/signin">Sign in</Link>
+        <p>You can browse stock without an account, but listing, asking and ordering need a shop account.</p>
+        <p className="actions">
+          <Link className="btn btn-primary" to="/signup">Sign up with Google</Link>
+          <Link className="btn btn-ghost" to="/signin">Sign in</Link>
+        </p>
       </Empty>
     );
   if (!shop)
     return (
-      <Empty title="Set up your shop first.">
-        <Link className="btn btn-primary" to="/setup">Set up your shop</Link>
+      <Empty title="Finish signing up first.">
+        <Link className="btn btn-primary" to="/setup">Finish signing up</Link>
       </Empty>
     );
   return <>{children(shop)}</>;
@@ -101,7 +112,7 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
 function NotConfigured() {
   return (
     <main className="container narrow">
-      <h1>Restock is not connected yet</h1>
+      <h1>StockLoop is not connected yet</h1>
       <p>
         Create a file named <code>.env.local</code> in the project folder (copy <code>.env.example</code>) and set{' '}
         <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> from your Supabase project's API settings. Then

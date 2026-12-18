@@ -14,7 +14,7 @@ export default function ListStock({ shop }: { shop: Shop }) {
   const [rowError, setRowError] = useState<string | null>(null);
 
   async function remove(l: Listing) {
-    if (!window.confirm(`Remove "${l.name}" from Restock? Buyers will no longer see it.`)) return;
+    if (!window.confirm(`Remove "${l.name}" from StockLoop? Buyers will no longer see it.`)) return;
     setRowError(null);
     try {
       await archiveListing(l.id);

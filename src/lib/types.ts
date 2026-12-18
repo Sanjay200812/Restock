@@ -20,6 +20,21 @@ export interface Shop {
   area_id: string;
 }
 
+export interface ShopContact {
+  shop_id: string;
+  pickup_address: string;
+  phone: string;
+}
+
+export const BUSINESS_TYPES: { value: string; label: string }[] = [
+  { value: 'cafe_restaurant', label: 'Cafe or restaurant' },
+  { value: 'bakery', label: 'Bakery or sweet shop' },
+  { value: 'grocery', label: 'Grocery or kirana store' },
+  { value: 'packaging_supplier', label: 'Packaging or disposables supplier' },
+  { value: 'catering', label: 'Catering or cloud kitchen' },
+  { value: 'other', label: 'Other' },
+];
+
 export interface Listing {
   id: string;
   shop_id: string;

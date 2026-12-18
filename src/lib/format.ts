@@ -120,9 +120,56 @@ export function formatDateTime(iso: string): string {
 /** Turn a database / network error into something a shop owner can read. */
 export function friendlyError(err: unknown): string {
   const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
-  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach Restock. Check your internet connection and try again.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach StockLoop. Check your internet connection and try again.';
   if (/JWT|not authenticated|Please sign in/i.test(msg)) return 'Please sign in again.';
   if (/invalid input syntax for type integer/i.test(msg)) return 'Enter a whole number.';
   if (/permission denied/i.test(msg)) return 'You do not have permission to do that.';
   return msg || 'Something went wrong. Please try again.';
+}
+
+/** Same rules as public.normalize_in_mobile() in the database: an Indian mobile number, returned as +91XXXXXXXXXX. */
+export function normalizeMobile(input: string): string | null {
+  const d = input.replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
+  if (/^0[6-9]\d{9}$/.test(d)) return '+91' + d.slice(1);
+  if (/^91[6-9]\d{9}$/.test(d)) return '+' + d;
+  return null;
+}
+
+/** "+919848012345" → "+91 98480 12345" */
+export function formatMobile(e164: string): string {
+  const m = /^\+91(\d{5})(\d{5})$/.exec(e164);
+  return m ? `+91 ${m[1]} ${m[2]}` : e164;
+}
+
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+/** GSTIN is optional. Returns an error message, or null when it is empty or looks valid. */
+export function gstinError(input: string): string | null {
+  const v = input.replace(/\s/g, '').toUpperCase();
+  if (!v) return null;
+  return GSTIN.test(v) ? null : 'GSTIN should be 15 characters, like 37ABCDE1234F1Z5. Leave it empty if you do not have one.';
+}
+
+/** Plain-English messages for Supabase Auth errors (sign in, sign up, password reset). */
+export function friendlyAuthError(err: unknown): string {
+  const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+  const phone = friendlyPhoneError(msg);
+  if (phone) return phone;
+  if (/Invalid login credentials/i.test(msg)) return 'Email or password is wrong. If you signed up with Google, use "Continue with Google".';
+  if (/Email not confirmed/i.test(msg)) return 'Please confirm your email first: open the link we sent you.';
+  if (/already registered|already been registered|User already exists/i.test(msg)) return 'An account with this email already exists. Sign in instead.';
+  if (/provider is not enabled|Unsupported provider/i.test(msg)) return 'This sign-in option is not switched on yet. Try another option.';
+  if (/rate limit|too many/i.test(msg)) return 'Too many attempts. Please wait a minute and try again.';
+  if (/Password should be|weak password/i.test(msg)) return msg;
+  return friendlyError(err);
+}
+
+/** Plain-English messages for phone (SMS code) sign-in errors; falls back to friendlyAuthError. */
+export function friendlyPhoneError(msg: string): string | null {
+  if (/Signups not allowed for otp|User not found/i.test(msg)) return 'No account uses this mobile number yet. Sign up first.';
+  if (/Token has expired or is invalid|invalid otp|otp_expired/i.test(msg)) return 'That code is wrong or has expired. Check the SMS or send a new code.';
+  if (/Unsupported phone provider|phone provider|sms/i.test(msg) && /not enabled|disabled|unsupported/i.test(msg)) return 'Mobile number sign-in is not switched on yet. Use Google or email for now.';
+  if (/Invalid phone number/i.test(msg)) return 'Enter a valid 10-digit mobile number.';
+  return null;
 }
