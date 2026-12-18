@@ -12,7 +12,7 @@ import {
   placeOrder,
   type StoreSummary,
 } from '../lib/api';
-import { conditionLabels, formatDateTime, formatRupees, friendlyError, plural, quantityError, unitPlural } from '../lib/format';
+import { conditionLabels, formatDateTime, formatRupees, friendlyError, itemQty, plural, quantityError, unitPlural } from '../lib/format';
 import { detectPosition, distanceKm, nearestArea, rememberArea, rememberedArea } from '../lib/location';
 import { lookFor, storeLook } from '../lib/look';
 import { useSession } from '../lib/session';
@@ -682,7 +682,7 @@ function OrderDialog({
     try {
       await placeOrder(listing.id, n, note);
       onPlaced(
-        `Order sent: ${plural(n, listing.unit)} of ${listing.name} for ${formatRupees(total)}. ${sellerName} needs to accept it. Track it in My Deals.`,
+        `Order sent: ${itemQty(listing.name, n, listing.unit)} for ${formatRupees(total)}. ${sellerName} needs to accept it. Track it in My Deals.`,
       );
     } catch (e) {
       setError(friendlyError(e));
@@ -798,7 +798,7 @@ function SwapDialog({
     try {
       await offerSwap(listing.id, Number(qty), offered.id, Number(offerQty), note);
       onPlaced(
-        `Swap offered: ${plural(Number(offerQty), offered.unit)} of ${offered.name} for ${plural(Number(qty), listing.unit)} of ${listing.name}. ${sellerName} needs to accept it.`,
+        `Swap offered: ${itemQty(offered.name, Number(offerQty), offered.unit)} for ${itemQty(listing.name, Number(qty), listing.unit)}. ${sellerName} needs to accept it.`,
       );
     } catch (err) {
       setError(friendlyError(err));

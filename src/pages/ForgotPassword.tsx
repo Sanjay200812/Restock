@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { ConfirmationResult } from 'firebase/auth';
+import { confirmPhoneCode, firebaseEnabled, friendlyFirebaseError, sendPhoneCode } from '../lib/firebase';
+import { useCooldown } from '../lib/useCooldown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { accountStatus } from '../lib/api';
@@ -28,6 +31,8 @@ export default function ForgotPassword() {
   const [mobile, setMobile] = useState('');
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  const confirmation = useRef<ConfirmationResult | null>(null);
+  const [resendIn, startCooldown] = useCooldown();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -87,29 +92,68 @@ export default function ForgotPassword() {
     e?.preventDefault();
     const phone = normalizeMobile(mobile);
     if (!phone) return setError('Enter a 10-digit mobile number, like 98480 12345.');
+    let ok = false;
     void run(async () => {
       const status = await accountStatus({ phone });
       if (status === 'none') throw new Error('No account uses this mobile number.');
-      if (status === 'unverified') throw new Error('This number is not verified for SMS yet. Use your old password or the email link.');
-      const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
-      if (error) throw error;
+      if (!firebaseEnabled && status === 'unverified') throw new Error('This number is not verified for SMS yet. Use your old password or the email link.');
+      // Open the code box straight away, then send the SMS.
       setCodeSentTo(phone);
       setCode('');
-      setInfo(`We sent a code by SMS to ${formatMobile(phone)}.`);
+      ok = true;
+    }).then(() => {
+      if (ok) void deliverCode(phone);
     });
   };
+
+  async function deliverCode(phone: string) {
+    setError(null);
+    setInfo(`Sending code to ${formatMobile(phone)}…`);
+    setBusy(true);
+    confirmation.current = null;
+    try {
+      if (firebaseEnabled) {
+        confirmation.current = await sendPhoneCode(phone, 'recaptcha-slot');
+      } else {
+        const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
+        if (error) throw error;
+      }
+      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
+      startCooldown(30);
+    } catch (err) {
+      setInfo(null);
+      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const verifyCode = (e: React.FormEvent) => {
     e.preventDefault();
     const token = code.replace(/\s/g, '');
     if (!codeSentTo) return;
     if (!/^\d{4,10}$/.test(token)) return setError('Enter the code from the SMS.');
-    void run(async () => {
-      const { error } = await db().auth.verifyOtp({ phone: codeSentTo, token, type: 'sms' });
-      if (error) throw error;
-      // Signed in with the code: now choose the new password.
-      navigate('/reset-password', { replace: true });
-    });
+    setError(null);
+    setBusy(true);
+    void (async () => {
+      try {
+        if (firebaseEnabled) {
+          if (!confirmation.current) throw new Error('The code has not been sent yet. Tap "Send a new code".');
+          const result = await confirmPhoneCode(confirmation.current, token);
+          if (result.status !== 'ok') throw new Error('No account uses this mobile number.');
+        } else {
+          const { error } = await db().auth.verifyOtp({ phone: codeSentTo, token, type: 'sms' });
+          if (error) throw error;
+        }
+        // Signed in with the code: now choose the new password.
+        navigate('/reset-password', { replace: true });
+      } catch (err) {
+        setInfo(null);
+        setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
+      } finally {
+        setBusy(false);
+      }
+    })();
   };
 
   return (
@@ -181,26 +225,30 @@ export default function ForgotPassword() {
               <div className="actions">
                 <span />
                 <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Checking…' : 'Send code'}
+                  {busy ? 'Sending code…' : 'Send code'}
                 </button>
               </div>
             </form>
           ) : (
             <form className="auth-form" onSubmit={verifyCode} noValidate>
-              <Field label="Code from the SMS" htmlFor="fp-code">
-                <input id="fp-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
+              <Field label={`6-digit code sent to ${formatMobile(codeSentTo)}`} htmlFor="fp-code">
+                <input id="fp-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
               </Field>
               <div className="actions">
-                <button type="button" className="link" onClick={() => sendCode()} disabled={busy}>
-                  Send a new code
+                <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy}>
+                  Change number
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Checking…' : 'Verify code'}
+                <button type="button" className="link" onClick={() => void deliverCode(codeSentTo)} disabled={busy || resendIn > 0}>
+                  {resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
+                  {busy ? 'Please wait…' : 'Verify code'}
                 </button>
               </div>
             </form>
           ))}
       </div>
+      <div id="recaptcha-slot" />
       <p>
         <Link to="/signin">Back to Sign in</Link>
       </p>

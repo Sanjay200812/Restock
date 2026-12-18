@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { archiveListing, createListing, getAreas, getCategories, getMyListings, updateListing, type ListingInput } from '../lib/api';
-import { conditionLabels, formatRupees, friendlyError, plural, priceError, quantityError, unitError } from '../lib/format';
+import { conditionLabels, formatRupees, friendlyError, itemQty, plural, priceError, quantityError, unitError } from '../lib/format';
 import { UnitField } from '../components/UnitField';
 import type { Area, Category, Condition, Listing, Shop } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
@@ -166,7 +166,7 @@ function ListingForm({
         await onSaved(`Saved changes to ${input.name}.`);
       } else {
         await createListing(input);
-        await onSaved(`Listed ${plural(input.quantity, input.unit)} of ${input.name}.`);
+        await onSaved(`Listed ${itemQty(input.name, input.quantity, input.unit)}.`);
       }
     } catch (err) {
       setError(friendlyError(err));
@@ -180,7 +180,7 @@ function ListingForm({
       <h2 id="listing-form-title" className="span-all">
         {editing ? `Edit ${editing.name}` : 'New listing'}
       </h2>
-      <Field label="Item name" htmlFor="l-name" error={show('name')}>
+      <Field label="Item name" htmlFor="l-name" error={show('name')} hint="Put the pack size here, e.g. Chocolates (56 per pack).">
         <input id="l-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="e.g. Takeaway boxes" />
       </Field>
       <Field label="Category" htmlFor="l-category" error={show('category')}>
@@ -215,7 +215,7 @@ function ListingForm({
       >
         <input id="l-qty" type="number" inputMode="numeric" min={editing ? held : 1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </Field>
-      <Field label="Unit" htmlFor="l-unit" error={show('unit')} hint={editing && held > 0 ? "Can't change while orders are open." : 'Price and quantity are counted in this unit.'}>
+      <Field label="Unit" htmlFor="l-unit" error={show('unit')} hint={editing && held > 0 ? "Can't change while orders are open." : 'Quantity and price are counted in this unit.'}>
         <UnitField id="l-unit" value={unit} onChange={setUnit} disabled={Boolean(editing && held > 0)} />
       </Field>
       <Field label={unit.trim() && !unitError(unit) ? `Price per ${unit.trim()} (₹)` : 'Price per unit (₹)'} htmlFor="l-price" error={show('price')}>

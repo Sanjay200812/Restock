@@ -226,8 +226,8 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('heading', { name: 'Verify your mobile number' }).waitFor();
   expect(true, 'after confirming, the first sign-in saves the business with no second form');
   await page.getByRole('button', { name: 'Send code' }).click();
-  await page.getByLabel('Code from the SMS').waitFor();
-  await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
+  await page.getByLabel(/6-digit code sent to/).waitFor();
+  await page.getByLabel(/6-digit code sent to/).fill(await smsCode(mobile));
   await shot('0b-verify-mobile');
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   await signedInAs(page, `Ravi Traders ${label}`);
@@ -260,12 +260,12 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('tab', { name: 'Mobile number' }).click();
   await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
   await page.getByRole('button', { name: 'Send code' }).click();
-  await page.getByLabel('Code from the SMS').fill('000000');
+  await page.getByLabel(/6-digit code sent to/).fill('000000');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await page.getByText('That code is wrong or has expired').waitFor();
   expect(true, 'a wrong SMS code is refused');
-  await page.getByLabel('Code from the SMS').waitFor();
-  await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
+  await page.getByLabel(/6-digit code sent to/).waitFor();
+  await page.getByLabel(/6-digit code sent to/).fill(await smsCode(mobile));
   await shot('0d-sms-code');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await signedInAs(page, `Ravi Traders ${label}`);
@@ -294,8 +294,8 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('tab', { name: 'Mobile code' }).click();
   await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
   await page.getByRole('button', { name: 'Send code' }).click();
-  await page.getByLabel('Code from the SMS').waitFor();
-  await page.getByLabel('Code from the SMS').fill(await smsCode(mobile));
+  await page.getByLabel(/6-digit code sent to/).waitFor();
+  await page.getByLabel(/6-digit code sent to/).fill(await smsCode(mobile));
   await page.getByRole('button', { name: 'Verify code' }).click();
   await page.getByRole('heading', { name: 'Choose a new password' }).waitFor();
   await page.getByLabel('New password', { exact: true }).fill(pw + '-3');
@@ -371,7 +371,7 @@ async function flow(browser, label, contextOptions, app) {
   expect((await page.locator('dialog').innerText()).includes('Mon–Sat, 10am–6pm'), 'review shows the pickup window');
   await shot('3-review');
   await page.getByRole('button', { name: 'Place order' }).click();
-  await page.getByText(/Order sent: 8 packs of Takeaway boxes for ₹800/).waitFor();
+  await page.getByText(/Order sent: Takeaway boxes — 8 packs for ₹800/).waitFor();
   expect(true, 'order placed: Waiting for Seller');
 
   await openMenu(page, 'My Deals');
@@ -390,7 +390,7 @@ async function flow(browser, label, contextOptions, app) {
   expect((await page.getByTestId('next-step').innerText()).includes('Next: you'), 'seller sees it is their turn');
   await shot('5-seller-incoming');
   await page.getByRole('button', { name: 'Accept and hold stock' }).click();
-  await page.getByText(/Accepted\. 8 packs of Takeaway boxes is now held/).waitFor();
+  await page.getByText(/Accepted\. Takeaway boxes — 8 packs is now held/).waitFor();
 
   await openMenu(page, 'Find Stock');
   await chooseArea(page, 'Narasaraopet');

@@ -137,7 +137,7 @@ export default function SignIn() {
   /** Sends (or re-sends) the SMS code to a number that has an account. */
   async function deliverCode(phone: string) {
     setError(null);
-    setInfo(`Sending a code to ${formatMobile(phone)}…`);
+    setInfo(`Sending code to ${formatMobile(phone)}…`);
     setBusy('sms');
     confirmation.current = null;
     try {
@@ -149,7 +149,7 @@ export default function SignIn() {
         const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
         if (error) throw error;
       }
-      setInfo(`We sent a 6-digit code by SMS to ${formatMobile(phone)}.`);
+      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
       startCooldown(30);
     } catch (err) {
       setInfo(null);
@@ -232,14 +232,14 @@ export default function SignIn() {
             <div className="actions">
               <span />
               <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-                {busy === 'sms' ? 'Checking…' : 'Send code'}
+                {busy === 'sms' ? 'Sending code…' : 'Send code'}
               </button>
             </div>
           </form>
         ) : (
           <form id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" className="auth-form" onSubmit={verifyCode} noValidate>
-            <Field label="Code from the SMS" htmlFor="auth-code">
-              <input id="auth-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
+            <Field label={`6-digit code sent to ${formatMobile(codeSentTo)}`} htmlFor="auth-code">
+              <input id="auth-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
             </Field>
             <div className="actions">
               <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy === 'verify'}>
@@ -248,8 +248,8 @@ export default function SignIn() {
               <button type="button" className="link" onClick={() => void deliverCode(codeSentTo)} disabled={busy !== null || resendIn > 0}>
                 {busy === 'sms' ? 'Sending…' : resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
               </button>
-              <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-                {busy === 'verify' ? 'Checking…' : 'Verify and sign in'}
+              <button type="submit" className="btn btn-primary" disabled={busy !== null || code.length !== 6}>
+                {busy === 'verify' ? 'Checking…' : busy === 'sms' ? 'Sending code…' : 'Verify and sign in'}
               </button>
             </div>
           </form>

@@ -1,47 +1,21 @@
-import { useState } from 'react';
 import { UNITS } from '../lib/format';
 
 /**
- * Unit picker: common units in a list, plus "Other" for anything else
- * (e.g. "pack of 5"). Keeps units as words so quantities read clearly for
- * both the seller and the buyer: "3 packs", "2 kg".
+ * Unit picker: a fixed list (pack, kg, box…), so a quantity always reads
+ * clearly for the seller and the buyer: "3 packs", "2 kg". Pack size goes in
+ * the item name, e.g. "Chocolates (56 per pack)".
  */
 export function UnitField({ id, value, onChange, disabled }: { id: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
-  const known = UNITS.includes(value.trim().toLowerCase());
-  const [other, setOther] = useState(value.trim() !== '' && !known);
-  const showOther = other || (value.trim() !== '' && !known);
+  const v = value.trim();
+  const listed = UNITS.includes(v.toLowerCase());
   return (
-    <div className="unit-field">
-      <select
-        id={id}
-        value={showOther ? '__other' : value.trim().toLowerCase()}
-        disabled={disabled}
-        onChange={(e) => {
-          if (e.target.value === '__other') {
-            setOther(true);
-            onChange('');
-          } else {
-            setOther(false);
-            onChange(e.target.value);
-          }
-        }}
-      >
-        <option value="">Choose…</option>
-        {UNITS.map((u) => (
-          <option key={u} value={u}>{u}</option>
-        ))}
-        <option value="__other">Other…</option>
-      </select>
-      {showOther && (
-        <input
-          aria-label="Other unit"
-          value={value}
-          disabled={disabled}
-          maxLength={30}
-          placeholder="e.g. pack of 5"
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </div>
+    <select id={id} value={listed ? v.toLowerCase() : v} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Choose…</option>
+      {UNITS.map((u) => (
+        <option key={u} value={u}>{u}</option>
+      ))}
+      {/* An older listing may use a unit that is not in the list. */}
+      {v && !listed && <option value={v}>{v}</option>}
+    </select>
   );
 }

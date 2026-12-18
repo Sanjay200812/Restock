@@ -11,6 +11,11 @@ export function plural(n: number, unit: string): string {
   return `${n} ${n === 1 ? unit : unitPlural(unit)}`;
 }
 
+/** One clear form everywhere: "Bath soap (pack of 4) — 3 packs". */
+export function itemQty(item: string, n: number, unit: string): string {
+  return `${item} — ${plural(n, unit)}`;
+}
+
 /** "pack" → "packs", "box" → "boxes"; "kg", "pcs" and "pack of 5" stay as they are. */
 export function unitPlural(unit: string): string {
   const u = unit.trim();
@@ -20,7 +25,7 @@ export function unitPlural(unit: string): string {
 }
 
 /** Common units, so a quantity always reads like "3 packs" or "2 kg". */
-export const UNITS = ['piece', 'pack', 'packet', 'box', 'bottle', 'bag', 'carton', 'dozen', 'strip', 'tin', 'jar', 'kg', 'g', 'litre', 'ml'];
+export const UNITS = ['piece', 'pack', 'packet', 'pouch', 'box', 'bottle', 'bag', 'carton', 'crate', 'can', 'tin', 'jar', 'loaf', 'strip', 'dozen', 'kg', 'g', 'litre', 'ml'];
 
 /** Validate a unit. It must be a word (pack, kg), not a number. */
 export function unitError(raw: string): string | null {

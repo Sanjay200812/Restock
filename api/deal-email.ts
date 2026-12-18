@@ -24,6 +24,10 @@ type Config = {
   siteUrl: string;
   gmailUser?: string;
   gmailAppPassword?: string;
+  /** Any other mail service with SMTP (Brevo, Zoho, Outlook, your host…). */
+  smtp?: { host: string; port: number; user: string; pass: string };
+  /** Force one: 'gmail' | 'smtp' | 'resend'. Empty = the first one that is set up. */
+  provider?: string;
 };
 export type Mail = { to: string; subject: string; html: string; text: string };
 type SendMail = (mail: Mail) => Promise<void>;
@@ -69,28 +73,44 @@ function resendSender(apiKey: string, from: string): SendMail {
   };
 }
 
-/**
- * Gmail sends to any address without owning a domain (about 500 emails a day).
- * It needs a Google "app password" (Google Account > Security > App passwords),
- * never the normal Gmail password.
- */
-function gmailSender(user: string, appPassword: string): SendMail {
+function smtpSender(opts: { host: string; port: number; user: string; pass: string }, from: string): SendMail {
   const transport = nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user, pass: appPassword.replace(/\s+/g, '') },
+    host: opts.host,
+    port: opts.port,
+    secure: opts.port === 465,
+    auth: { user: opts.user, pass: opts.pass },
   });
   return async (mail) => {
-    await transport.sendMail({ from: `StockLoop <${user}>`, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text });
+    await transport.sendMail({ from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text });
   };
 }
 
-/** Gmail when it is set up, otherwise Resend, otherwise none. */
+/**
+ * Picks the email service. Change it any time in Vercel settings:
+ *   gmail  – GMAIL_USER + GMAIL_APP_PASSWORD (a Google app password, not the Gmail password).
+ *            Reaches any address, no domain needed, about 500 a day.
+ *   smtp   – SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (+ EMAIL_FROM) for any other service.
+ *   resend – RESEND_API_KEY (+ EMAIL_FROM on a verified domain to reach everyone).
+ * EMAIL_PROVIDER forces one; without it the first one that is set up is used, in that order.
+ */
 export function pickSender(config: Config): SendMail | null {
-  if (config.gmailUser && config.gmailAppPassword) return gmailSender(config.gmailUser, config.gmailAppPassword);
-  if (config.resendKey) return resendSender(config.resendKey, config.from);
-  return null;
+  const gmail = config.gmailUser && config.gmailAppPassword
+    ? smtpSender({ host: 'smtp.gmail.com', port: 465, user: config.gmailUser, pass: config.gmailAppPassword.replace(/\s+/g, '') }, `StockLoop <${config.gmailUser}>`)
+    : null;
+  const smtp = config.smtp?.host && config.smtp.user && config.smtp.pass
+    ? smtpSender(config.smtp, config.from.includes('resend.dev') ? `StockLoop <${config.smtp.user}>` : config.from)
+    : null;
+  const resend = config.resendKey ? resendSender(config.resendKey, config.from) : null;
+  switch ((config.provider || '').trim().toLowerCase()) {
+    case 'gmail':
+      return gmail;
+    case 'smtp':
+      return smtp;
+    case 'resend':
+      return resend;
+    default:
+      return gmail ?? smtp ?? resend;
+  }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -108,21 +128,35 @@ export function qty(n: number | null, unit: string | null): string {
 
 /** The emails for one event: who gets what. Pure, so it is easy to test. */
 export function buildMails(event: DealEvent, d: DealInfo, siteUrl: string): Mail[] {
-  const what = `${qty(d.quantity, d.unit)} of ${d.item_name}`;
+  const what = `${d.item_name} — ${qty(d.quantity, d.unit)}`;
   const isOrder = d.kind === 'order';
   const noun = isOrder ? 'order' : 'swap request';
-  const extra = isOrder ? ` · ${rupees(d.total_price)} (pay at pickup)` : ` · in exchange for ${qty(d.offered_quantity, d.offered_unit)} of ${d.offered_item_name ?? ''}`;
+  // The same clear facts in every email, for buyer and seller alike.
+  const unitPrice = isOrder && Number(d.quantity) > 0 ? Number(d.total_price) / Number(d.quantity) : 0;
+  const facts = [
+    `Item: ${d.item_name}`,
+    `Quantity: ${qty(d.quantity, d.unit)}`,
+    isOrder ? `Price: ${rupees(unitPrice)} per ${d.unit}` : '',
+    isOrder ? `Total: ${rupees(d.total_price)} (paid in person at pickup)` : `In exchange: ${d.offered_item_name ?? ''} — ${qty(d.offered_quantity, d.offered_unit)} (no money)`,
+    `Buyer: ${d.buyer_shop} · Seller: ${d.seller_shop}`,
+  ].filter(Boolean);
   const deals = `${siteUrl.replace(/\/$/, '')}/deals`;
   const mails: Mail[] = [];
   const add = (to: string | null, subject: string, lines: string[], code?: string | null) => {
     if (!to) return;
-    const text = [...lines, code ? `Pickup code: ${code}` : '', `Open My Deals: ${deals}`, '', 'StockLoop'].filter((l) => l !== '').join('\n');
+    const text = [...lines, '', ...facts, code ? `Pickup code: ${code}` : '', '', `Open My Deals: ${deals}`, '', 'StockLoop'].join('\n').replace(/\n{3,}/g, '\n\n');
     const html = `<!doctype html><html><body style="margin:0;background:#f4f6f3;font-family:Segoe UI,Arial,sans-serif;color:#1b2a22">
 <div style="max-width:520px;margin:0 auto;padding:24px 16px">
 <div style="font-size:20px;font-weight:700;color:#14663f;margin-bottom:16px">StockLoop</div>
 <div style="background:#fff;border-radius:14px;padding:22px;border:1px solid #e3e8e2">
 <h1 style="font-size:19px;margin:0 0 12px">${esc(subject)}</h1>
 ${lines.map((l) => `<p style="margin:0 0 10px;line-height:1.5">${esc(l)}</p>`).join('\n')}
+<table style="width:100%;margin:12px 0;border-collapse:collapse;font-size:14px">${facts
+      .map((f) => {
+        const i = f.indexOf(': ');
+        return `<tr><td style="padding:6px 0;color:#4a5a50;width:38%;vertical-align:top">${esc(f.slice(0, i))}</td><td style="padding:6px 0;font-weight:600">${esc(f.slice(i + 2))}</td></tr>`;
+      })
+      .join('')}</table>
 ${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#eef7f1;text-align:center"><div style="font-size:13px;color:#4a5a50">Pickup code</div><div style="font-size:30px;letter-spacing:8px;font-weight:700;color:#14663f">${esc(code)}</div><div style="font-size:13px;color:#4a5a50">Tell this code to the seller when you collect.</div></div>` : ''}
 <a href="${esc(deals)}" style="display:inline-block;margin-top:8px;background:#1b7a4c;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:600">Open My Deals</a>
 </div>
@@ -131,26 +165,27 @@ ${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#
     mails.push({ to, subject, html, text });
   };
 
+  // Every step emails both shops.
   switch (event) {
     case 'placed':
       add(d.buyer_email, `Your ${noun} is placed – waiting for ${d.seller_shop}`, [
-        `We received your ${noun} for ${what}${extra}.`,
+        `We received your ${noun}: ${what}.`,
         `${d.seller_shop} will accept or decline it. We'll email you as soon as they do.`,
       ]);
       add(d.seller_email, `New ${noun} from ${d.buyer_shop}`, [
-        `${d.buyer_shop} wants ${what}${extra}.`,
+        `${d.buyer_shop} sent you an ${noun}: ${what}.`,
         'Open My Deals to accept or decline it.',
       ]);
       break;
     case 'accepted':
       add(
         d.buyer_email,
-        `${d.seller_shop} accepted your ${noun}`,
+        `${d.seller_shop} accepted your ${noun} – ready for pickup`,
         [
-          `${what} is now held for you${isOrder ? ` · ${rupees(d.total_price)}, pay at pickup` : ''}.`,
+          `${what} is now held for you.`,
           `Seller: ${d.seller_shop}${d.seller_phone ? ` · ${mobile(d.seller_phone)}` : ''}`,
           d.seller_address ? `Pickup address: ${d.seller_address}` : '',
-          'Call the seller to fix a pickup time.',
+          'Call the seller to fix a pickup time, and tell them your pickup code when you collect.',
         ].filter(Boolean),
         d.pickup_code,
       );
@@ -160,25 +195,34 @@ ${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#
       ]);
       break;
     case 'declined':
-      add(d.buyer_email, `${d.seller_shop} could not take your ${noun}`, [
-        `Your ${noun} for ${what} was declined. Nothing was charged.`,
+      add(d.buyer_email, `${d.seller_shop} declined your ${noun}`, [
+        `Your ${noun} was declined: ${what}. Nothing was charged.`,
         'Try another store in Find Stock.',
+      ]);
+      add(d.seller_email, `You declined ${d.buyer_shop}'s ${noun}`, [
+        `You declined: ${what}. The stock stays in your listing.`,
       ]);
       break;
     case 'cancelled': {
       const byBuyer = d.cancel_reason === 'cancelled_by_buyer';
-      add(byBuyer ? d.seller_email : d.buyer_email, `${noun[0].toUpperCase()}${noun.slice(1)} cancelled: ${d.item_name}`, [
-        `${byBuyer ? d.buyer_shop : d.seller_shop} cancelled the ${noun} for ${what}.`,
-        byBuyer ? 'The stock is available again in your listing.' : 'Nothing was charged. Try another store in Find Stock.',
+      const who = byBuyer ? d.buyer_shop : d.seller_shop;
+      const title = `${noun[0].toUpperCase()}${noun.slice(1)} cancelled: ${d.item_name}`;
+      add(d.buyer_email, title, [
+        byBuyer ? `You cancelled your ${noun}: ${what}.` : `${who} cancelled your ${noun}: ${what}.`,
+        byBuyer ? 'Nothing was charged.' : 'Nothing was charged. Try another store in Find Stock.',
+      ]);
+      add(d.seller_email, title, [
+        byBuyer ? `${who} cancelled their ${noun}: ${what}.` : `You cancelled ${d.buyer_shop}'s ${noun}: ${what}.`,
+        'The stock is available again in your listing.',
       ]);
       break;
     }
     case 'picked_up':
       add(d.buyer_email, `Completed: ${d.item_name} from ${d.seller_shop}`, [
-        `You collected ${what}${isOrder ? ` for ${rupees(d.total_price)}` : ''}. Thank you for using StockLoop.`,
+        `You collected ${what}. Thank you for using StockLoop.`,
       ]);
       add(d.seller_email, `Completed: ${d.item_name} to ${d.buyer_shop}`, [
-        `${d.buyer_shop} collected ${what}${isOrder ? `. Sale: ${rupees(d.total_price)}` : ''}.`,
+        `${d.buyer_shop} collected ${what}.${isOrder ? ` Sale: ${rupees(d.total_price)}.` : ''}`,
       ]);
       break;
   }
@@ -261,6 +305,13 @@ const handler = dealEmail({
   resendKey: process.env.RESEND_API_KEY || '',
   gmailUser: (process.env.GMAIL_USER || '').trim(),
   gmailAppPassword: process.env.GMAIL_APP_PASSWORD || '',
+  smtp: {
+    host: (process.env.SMTP_HOST || '').trim(),
+    port: Number(process.env.SMTP_PORT) || 587,
+    user: (process.env.SMTP_USER || '').trim(),
+    pass: process.env.SMTP_PASS || '',
+  },
+  provider: process.env.EMAIL_PROVIDER || '',
   // Without your own verified domain, Resend only sends from onboarding@resend.dev,
   // and only to the email address of your Resend account.
   from: process.env.EMAIL_FROM || 'StockLoop <onboarding@resend.dev>',

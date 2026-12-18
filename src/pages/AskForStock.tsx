@@ -3,7 +3,7 @@ import { askStockAssistant } from '../lib/stockAssistant';
 import { SparkIcon } from '../components/Icons';
 import { Link } from 'react-router-dom';
 import { closeRequest, createRequest, getAreas, getCategories, getMatches, getMyRequests, getOtherOpenRequests, getShops } from '../lib/api';
-import { formatDateTime, formatRupees, friendlyError, plural, quantityError, unitError } from '../lib/format';
+import { formatDateTime, formatRupees, friendlyError, itemQty, plural, quantityError, unitError } from '../lib/format';
 import { UnitField } from '../components/UnitField';
 import type { Area, Category, Shop, StockRequest } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
@@ -81,7 +81,7 @@ export default function AskForStock({ shop }: { shop: Shop }) {
         <ul className="simple-list">
           {others.data.map((r) => (
             <li key={r.id}>
-              <strong>{shopName(r.shop_id)}</strong> needs {plural(r.quantity, r.unit)} of <strong>{r.item_name}</strong> in{' '}
+              <strong>{shopName(r.shop_id)}</strong> needs <strong>{r.item_name}</strong> — {plural(r.quantity, r.unit)} in{' '}
               {areaName(r.area_id)} by {formatDateTime(r.needed_by)}
             </li>
           ))}
@@ -110,7 +110,7 @@ function RequestCard({
     <li className="card">
       <div className="row-between">
         <h3>
-          {plural(r.quantity, r.unit)} of {r.item_name}
+          {itemQty(r.item_name, r.quantity, r.unit)}
         </h3>
         <button
           type="button"
@@ -208,7 +208,7 @@ function RequestForm({
         unit: unit.trim(),
         neededBy: new Date(neededBy).toISOString(),
       });
-      await onSaved(`Posted: you need ${plural(Number(quantity), unit.trim())} of ${itemName.trim()}.`);
+      await onSaved(`Posted: you need ${itemQty(itemName.trim(), Number(quantity), unit.trim())}.`);
       setItemName('');
       setQuantity('');
       setNeededBy('');

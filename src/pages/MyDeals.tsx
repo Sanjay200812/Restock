@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { dealAction, getContacts, getMyDeals, getPickupCode, markPickedUp, type DealAction } from '../lib/api';
 import { groupDeals } from '../lib/deals';
-import { cancelReasonLabel, formatDateTime, formatMobile, formatRupees, friendlyError, nextStep, plural, roleIn } from '../lib/format';
+import { cancelReasonLabel, formatDateTime, formatMobile, formatRupees, friendlyError, itemQty, nextStep, plural, roleIn } from '../lib/format';
 import type { Deal, Shop, ShopContact } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Loading, StatusBadge, StatusSteps, SuccessNote } from '../components/ui';
@@ -167,7 +167,7 @@ function DealCard({
   const seller = d.seller?.name ?? 'Seller';
   const step = nextStep(d, myShopId, { buyer, seller });
   const other = role === 'seller' ? buyer : seller;
-  const what = `${plural(d.quantity, d.unit)} of ${d.item_name}`;
+  const what = itemQty(d.item_name, d.quantity, d.unit);
   const open = d.status === 'pending' || d.status === 'held';
   const sellerContact = open && role !== 'seller' ? contacts[d.seller_shop_id] : undefined;
   const otherContact = open ? contacts[role === 'seller' ? d.buyer_shop_id : d.seller_shop_id] : undefined;
@@ -177,7 +177,7 @@ function DealCard({
       <div className="row-between">
         <h3>
           {d.kind === 'swap' ? 'Swap: ' : ''}
-          {what}
+          {d.item_name}
         </h3>
         <StatusBadge status={d.status} />
       </div>
@@ -188,23 +188,33 @@ function DealCard({
       <StatusSteps status={d.status} />
       <dl className="facts">
         <div>
-          <dt>{d.kind === 'swap' ? (role === 'seller' ? `${buyer} gets` : 'You get') : role === 'seller' ? `${buyer} is buying` : 'You are buying'}</dt>
+          <dt>Item</dt>
+          <dd>{d.item_name}</dd>
+        </div>
+        <div>
+          <dt>Quantity</dt>
           <dd data-testid="deal-qty">
-            <strong>{plural(d.quantity, d.unit)}</strong> of {d.item_name}
+            <strong>{plural(d.quantity, d.unit)}</strong>
           </dd>
         </div>
         {d.kind === 'order' ? (
-          <div>
-            <dt>Total (paid at pickup)</dt>
-            <dd>
-              <strong>{formatRupees(d.total_price)}</strong> ({formatRupees(d.unit_price)} per {d.unit})
-            </dd>
-          </div>
+          <>
+            <div>
+              <dt>Price</dt>
+              <dd>{formatRupees(d.unit_price)} per {d.unit}</dd>
+            </div>
+            <div>
+              <dt>Total (paid at pickup)</dt>
+              <dd>
+                <strong>{formatRupees(d.total_price)}</strong>
+              </dd>
+            </div>
+          </>
         ) : (
           <div>
-            <dt>{role === 'seller' ? `${buyer} offers` : 'You offer'}</dt>
+            <dt>{role === 'seller' ? `In exchange, ${buyer} gives` : 'In exchange, you give'}</dt>
             <dd>
-              {plural(d.offered_quantity ?? 0, d.offered_unit ?? '')} of {d.offered_item_name} (no money)
+              <strong>{plural(d.offered_quantity ?? 0, d.offered_unit ?? '')}</strong> of {d.offered_item_name} (no money)
             </dd>
           </div>
         )}

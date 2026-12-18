@@ -56,6 +56,8 @@ export default defineConfig(({ mode }) => {
           resendKey: env.RESEND_API_KEY || '',
           gmailUser: (env.GMAIL_USER || '').trim(),
           gmailAppPassword: env.GMAIL_APP_PASSWORD || '',
+          smtp: { host: (env.SMTP_HOST || '').trim(), port: Number(env.SMTP_PORT) || 587, user: (env.SMTP_USER || '').trim(), pass: env.SMTP_PASS || '' },
+          provider: env.EMAIL_PROVIDER || '',
           from: env.EMAIL_FROM || 'StockLoop <onboarding@resend.dev>',
           siteUrl: env.SITE_URL || 'http://127.0.0.1:5173',
         });

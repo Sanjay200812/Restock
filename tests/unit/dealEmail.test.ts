@@ -29,7 +29,9 @@ describe('order emails', () => {
     const mails = buildMails('placed', deal(), 'https://stock-loop.vercel.app');
     expect(mails.map((m) => m.to)).toEqual(['buyer@shop.in', 'seller@shop.in']);
     expect(mails[0].subject).toBe('Your order is placed – waiting for Sri Lakshmi <Kirana>');
-    expect(mails[0].text).toContain('₹180 (pay at pickup)');
+    expect(mails[0].text).toContain('Total: ₹180 (paid in person at pickup)');
+    expect(mails[0].text).toContain('Quantity: 2 packs');
+    expect(mails[1].text).toContain('Quantity: 2 packs');
     expect(mails[1].subject).toBe('New order from Spideyy');
     expect(mails[0].html).toContain('Sri Lakshmi &lt;Kirana&gt;'); // escaped in HTML
     expect(mails[0].html).not.toContain('<Kirana>');
@@ -47,10 +49,17 @@ describe('order emails', () => {
     expect(toSeller.html).not.toContain('4821');
   });
 
-  it('cancelled by the buyer tells the seller; declined tells the buyer', () => {
-    expect(buildMails('cancelled', deal({ status: 'cancelled', cancel_reason: 'cancelled_by_buyer' }), 'https://x.app').map((m) => m.to)).toEqual(['seller@shop.in']);
-    expect(buildMails('cancelled', deal({ status: 'cancelled', cancel_reason: 'cancelled_by_seller' }), 'https://x.app').map((m) => m.to)).toEqual(['buyer@shop.in']);
-    expect(buildMails('declined', deal({ status: 'cancelled', cancel_reason: 'declined' }), 'https://x.app').map((m) => m.to)).toEqual(['buyer@shop.in']);
+  it('every step emails both shops, each with the right wording', () => {
+    const both = ['buyer@shop.in', 'seller@shop.in'];
+    const byBuyer = buildMails('cancelled', deal({ status: 'cancelled', cancel_reason: 'cancelled_by_buyer' }), 'https://x.app');
+    expect(byBuyer.map((m) => m.to)).toEqual(both);
+    expect(byBuyer[0].text).toContain('You cancelled your order');
+    const declined = buildMails('declined', deal({ status: 'cancelled', cancel_reason: 'declined' }), 'https://x.app');
+    expect(declined.map((m) => m.to)).toEqual(both);
+    expect(declined[1].text).toContain('You declined');
+    for (const e of ['placed', 'accepted', 'picked_up'] as const) {
+      expect(buildMails(e, deal({ status: e === 'placed' ? 'pending' : e === 'accepted' ? 'held' : 'picked_up' }), 'https://x.app').map((m) => m.to)).toEqual(both);
+    }
   });
 
   it('skips test-store addresses that cannot receive mail', () => {
@@ -62,7 +71,7 @@ describe('order emails', () => {
   it('swaps say what is offered instead of a price', () => {
     const [m] = buildMails('placed', deal({ kind: 'swap', total_price: 0, offered_item_name: 'Paper cups', offered_quantity: 50, offered_unit: 'piece' }), 'https://x.app');
     expect(m.subject).toContain('swap request');
-    expect(m.text).toContain('in exchange for 50 pieces of Paper cups');
+    expect(m.text).toContain('In exchange: Paper cups — 50 pieces (no money)');
     expect(m.text).not.toContain('₹');
   });
 
@@ -73,9 +82,11 @@ describe('order emails', () => {
     expect(qty(2, 'pack of 5')).toBe('2 pack of 5');
   });
 
-  it('uses Gmail when it is set up, else Resend, else nothing', () => {
+  it('uses Gmail when it is set up, else Resend, else nothing; EMAIL_PROVIDER can force one', () => {
     const base = { url: 'u', secretKey: 's', from: 'f', siteUrl: 'x' };
     expect(pickSender({ ...base, resendKey: '' })).toBeNull();
+    expect(pickSender({ ...base, resendKey: 're_x', provider: 'smtp' })).toBeNull();
+    expect(pickSender({ ...base, resendKey: '', smtp: { host: 'smtp.x.in', port: 587, user: 'u', pass: 'p' } })).toBeTypeOf('function');
     expect(pickSender({ ...base, resendKey: 're_x' })).toBeTypeOf('function');
     expect(pickSender({ ...base, resendKey: '', gmailUser: 'a@gmail.com', gmailAppPassword: 'abcd efgh ijkl mnop' })).toBeTypeOf('function');
   });

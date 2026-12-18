@@ -61,7 +61,7 @@ export default function VerifyMobile() {
     // Show the code box straight away; the SMS arrives while you wait.
     setSent(true);
     setCode('');
-    setInfo(`Sending a code to ${formatMobile(phone!)}…`);
+    setInfo(`Sending code to ${formatMobile(phone!)}…`);
     confirmation.current = null;
     try {
       if (firebaseEnabled) {
@@ -71,7 +71,7 @@ export default function VerifyMobile() {
         const { error } = await db().auth.updateUser({ phone: phone! });
         if (error) throw error;
       }
-      setInfo(`We sent a code by SMS to ${formatMobile(phone!)}.`);
+      setInfo(`Code sent to ${formatMobile(phone!)}. Enter the 6-digit code below.`);
       startCooldown(30);
     } catch (err) {
       setInfo(null);
@@ -118,22 +118,22 @@ export default function VerifyMobile() {
         {!sent ? (
           <div className="actions">
             <button type="button" className="btn btn-primary" onClick={() => void sendCode()} disabled={busy}>
-              {busy ? 'Sending…' : 'Send code'}
+              {busy ? 'Sending code…' : 'Send code'}
             </button>
             <Link className="btn btn-ghost" to="/">Skip for now</Link>
           </div>
         ) : (
           <form className="auth-form" onSubmit={verify} noValidate>
-            <Field label="Code from the SMS" htmlFor="verify-code">
-              <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
+            <Field label={`6-digit code sent to ${formatMobile(phone)}`} htmlFor="verify-code">
+              <input id="verify-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
             </Field>
             <div className="actions">
               <button type="button" className="link" onClick={() => void sendCode()} disabled={busy || resendIn > 0}>
                 {resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
               </button>
               <Link to="/">Skip for now</Link>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? 'Checking…' : 'Verify'}
+              <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
+                {busy ? 'Please wait…' : 'Verify'}
               </button>
             </div>
           </form>
