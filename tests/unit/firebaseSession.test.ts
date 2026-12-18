@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { firebaseSession, indianMobile, type FirebaseClaims } from '../../api/firebase-session';
 
-const config = { url: 'https://stockloop.example', secretKey: 'server-secret', projectId: 'stockloop-test' };
+const config: { url: string; secretKey: string; projectId: string; phoneCode?: string } = { url: 'https://stockloop.example', secretKey: 'server-secret', projectId: 'stockloop-test' };
 
 async function call(claims: FirebaseClaims | Error, body: object = { idToken: 'firebase-token' }, cfg = config, headers: Record<string, string> = {}) {
   const verify = vi.fn(async () => {
@@ -86,5 +86,30 @@ describe('Firebase sign-in endpoint', () => {
     fakeSupabase([]);
     const r = await call({ sub: 'f1', phone_number: '+919848012345', firebase: { sign_in_provider: 'phone' } }, { idToken: 't', mode: 'link-phone' });
     expect(r.status).toBe(401);
+  });
+});
+
+describe('Mobile number + sign-in code', () => {
+  it('the right code signs an existing account in, without Firebase', async () => {
+    const calls = fakeSupabase([{ user_id: 'b0000000-0000-4000-8000-000000000001', email: 'shop@example.com', phone_verified: true }]);
+    const r = await call(new Error('Firebase must not be used'), { phone: '+919000000101', code: '123456' }, { ...config, projectId: '' });
+    expect(r).toMatchObject({ status: 200, payload: { status: 'ok', tokenHash: 'one-time-hash' } });
+    expect(r.verify).not.toHaveBeenCalled();
+    expect(calls[0].body).toEqual({ p_email: null, p_phone: '+919000000101' });
+  });
+
+  it('a wrong code or a bad number is refused before Supabase is asked', async () => {
+    const upstream = vi.fn();
+    vi.stubGlobal('fetch', upstream);
+    expect((await call({}, { phone: '+919000000101', code: '000000' })).status).toBe(401);
+    expect((await call({}, { phone: '+919000000101' })).status).toBe(401);
+    expect((await call({}, { phone: '12345', code: '123456' })).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('PHONE_LOGIN_CODE can change the code', async () => {
+    fakeSupabase([{ user_id: 'u1', email: 'shop@example.com', phone_verified: true }]);
+    expect((await call({}, { phone: '+919000000101', code: '123456' }, { ...config, phoneCode: '654321' })).status).toBe(401);
+    expect((await call({}, { phone: '+919000000101', code: '654321' }, { ...config, phoneCode: '654321' })).status).toBe(200);
   });
 });

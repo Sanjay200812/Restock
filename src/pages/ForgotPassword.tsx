@@ -1,7 +1,5 @@
-import { useRef, useState } from 'react';
-import type { ConfirmationResult } from 'firebase/auth';
-import { confirmPhoneCode, firebaseEnabled, friendlyFirebaseError, sendPhoneCode } from '../lib/firebase';
-import { useCooldown } from '../lib/useCooldown';
+import { useState } from 'react';
+import { signInWithPhoneCode } from '../lib/firebase';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { accountStatus } from '../lib/api';
@@ -17,7 +15,7 @@ type Way = 'old' | 'email' | 'mobile';
  * Reset or change your password, three ways:
  *   Old password → type the current password and a new one.
  *   Email        → get a link to choose a new password.
- *   Mobile       → get an SMS code, then choose a new password.
+ *   Mobile       → enter the 6-digit code, then choose a new password.
  */
 export default function ForgotPassword() {
   const { session } = useSession();
@@ -31,8 +29,6 @@ export default function ForgotPassword() {
   const [mobile, setMobile] = useState('');
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  const confirmation = useRef<ConfirmationResult | null>(null);
-  const [resendIn, startCooldown] = useCooldown();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -92,68 +88,26 @@ export default function ForgotPassword() {
     e?.preventDefault();
     const phone = normalizeMobile(mobile);
     if (!phone) return setError('Enter a 10-digit mobile number, like 98480 12345.');
-    let ok = false;
     void run(async () => {
       const status = await accountStatus({ phone });
       if (status === 'none') throw new Error('No account uses this mobile number.');
-      if (!firebaseEnabled && status === 'unverified') throw new Error('This number is not verified for SMS yet. Use your old password or the email link.');
-      // Open the code box straight away, then send the SMS.
       setCodeSentTo(phone);
       setCode('');
-      ok = true;
-    }).then(() => {
-      if (ok) void deliverCode(phone);
+      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
     });
   };
-
-  async function deliverCode(phone: string) {
-    setError(null);
-    setInfo(`Sending code to ${formatMobile(phone)}…`);
-    setBusy(true);
-    confirmation.current = null;
-    try {
-      if (firebaseEnabled) {
-        confirmation.current = await sendPhoneCode(phone, 'recaptcha-slot');
-      } else {
-        const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
-        if (error) throw error;
-      }
-      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
-      startCooldown(30);
-    } catch (err) {
-      setInfo(null);
-      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const verifyCode = (e: React.FormEvent) => {
     e.preventDefault();
     const token = code.replace(/\s/g, '');
     if (!codeSentTo) return;
-    if (!/^\d{4,10}$/.test(token)) return setError('Enter the code from the SMS.');
-    setError(null);
-    setBusy(true);
-    void (async () => {
-      try {
-        if (firebaseEnabled) {
-          if (!confirmation.current) throw new Error('The code has not been sent yet. Tap "Send a new code".');
-          const result = await confirmPhoneCode(confirmation.current, token);
-          if (result.status !== 'ok') throw new Error('No account uses this mobile number.');
-        } else {
-          const { error } = await db().auth.verifyOtp({ phone: codeSentTo, token, type: 'sms' });
-          if (error) throw error;
-        }
-        // Signed in with the code: now choose the new password.
-        navigate('/reset-password', { replace: true });
-      } catch (err) {
-        setInfo(null);
-        setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
-      } finally {
-        setBusy(false);
-      }
-    })();
+    if (!/^\d{6}$/.test(token)) return setError('Enter the 6-digit code.');
+    void run(async () => {
+      const result = await signInWithPhoneCode(codeSentTo, token);
+      if (result.status !== 'ok') throw new Error('No account uses this mobile number.');
+      // Signed in with the code: now choose the new password.
+      navigate('/reset-password', { replace: true });
+    });
   };
 
   return (
@@ -218,14 +172,14 @@ export default function ForgotPassword() {
         {way === 'mobile' &&
           (!codeSentTo ? (
             <form className="auth-form" onSubmit={sendCode} noValidate>
-              <p className="muted small">We'll send an SMS code to the mobile number on your account.</p>
+              <p className="muted small">Enter the mobile number on your account, then your 6-digit code.</p>
               <Field label="Mobile number" htmlFor="fp-mobile">
                 <input id="fp-mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={mobile} onChange={(e) => setMobile(e.target.value)} />
               </Field>
               <div className="actions">
                 <span />
                 <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Sending code…' : 'Send code'}
+                  {busy ? 'Checking…' : 'Send code'}
                 </button>
               </div>
             </form>
@@ -238,9 +192,7 @@ export default function ForgotPassword() {
                 <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy}>
                   Change number
                 </button>
-                <button type="button" className="link" onClick={() => void deliverCode(codeSentTo)} disabled={busy || resendIn > 0}>
-                  {resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
-                </button>
+
                 <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
                   {busy ? 'Please wait…' : 'Verify code'}
                 </button>
@@ -248,7 +200,6 @@ export default function ForgotPassword() {
             </form>
           ))}
       </div>
-      <div id="recaptcha-slot" />
       <p>
         <Link to="/signin">Back to Sign in</Link>
       </p>

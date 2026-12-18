@@ -98,7 +98,7 @@ In the SQL Editor, run `supabase/seed.sql`. It adds three fictional shops (**Mot
 
 The seed is test data only. These shops have no logins, so nobody can accept orders sent to them. Skip it for a real pilot.
 
-**Sample stores with logins.** `supabase/demo/demo_stores.sql` adds 9 fictional stores, three in each area (Guntur, Narasaraopet, Mothadaka), each with an owner login (`stockloop1@demo.com` … `stockloop9@demo.com`: 1–3 Guntur, 4–6 Narasaraopet, 7–9 Mothadaka), 3 to 8 items with prices, and 1 or 2 "wants". Every name, address and phone number is made up (mobiles +91 90000 00101 … 00109). The app shows them like any other store; only the database column `shops.is_demo` marks them, so they can be removed in one step. The shared password is not in git: it is replaced by a bcrypt hash when the script is run and kept in the git-ignored `store-logins/` folder. `demo.com` addresses are never emailed. For mobile sign-in, add the nine numbers as Firebase test phone numbers with one code. To remove them all (stores, stock, requests, deals and logins), run `supabase/demo/remove_demo_stores.sql`.
+**Sample stores with logins.** `supabase/demo/demo_stores.sql` adds 9 fictional stores, three in each area (Guntur, Narasaraopet, Mothadaka), each with an owner login (`stockloop1@demo.com` … `stockloop9@demo.com`: 1–3 Guntur, 4–6 Narasaraopet, 7–9 Mothadaka), 3 to 8 items with prices, and 1 or 2 "wants". Every name, address and phone number is made up (mobiles +91 90000 00101 … 00109). The app shows them like any other store; only the database column `shops.is_demo` marks them, so they can be removed in one step. The shared password is not in git: it is replaced by a bcrypt hash when the script is run and kept in the git-ignored `store-logins/` folder. `demo.com` addresses are never emailed. They can also sign in on the Mobile number tab with the 6-digit sign-in code. To remove them all (stores, stock, requests, deals and logins), run `supabase/demo/remove_demo_stores.sql`.
 
 ### 4. Set the environment variables
 
@@ -137,7 +137,9 @@ Keep **Settings → Deployment Protection → Vercel Authentication** on until y
 
 ### Sign-in options: Google, email and password, mobile number
 
-StockLoop offers **Continue with Google**, **email and password** (with *Forgot password?*) and **mobile number with an SMS code**. All three go through Supabase Auth.
+StockLoop offers **Continue with Google**, **email and password** (with *Forgot password?*) and **mobile number with a 6-digit code**.
+
+**Mobile sign-in code.** No SMS is sent. Every mobile number signs in with one fixed code, `123456` by default; set `PHONE_LOGIN_CODE` (server only, in Vercel) to change it. `/api/firebase-session` checks the code on the server, finds the account with that number and opens its session. Anyone who knows the code and a shop's number can sign in as that shop, so treat the code like a shared password and switch to real SMS before the site holds real business.
 
 **Every account has both an email and a mobile number.** What you signed in with is taken from Supabase Auth, where it is already verified. The sign-up form asks for the other one: Google and email accounts enter a mobile number, and mobile accounts enter an email address. `complete_signup` refuses to finish without both. The email typed by a mobile user isn't verified by a link. You don't need the Firebase SDK. Supabase talks to Google for you; you only give it a Google OAuth client.
 
@@ -166,11 +168,11 @@ StockLoop offers **Continue with Google**, **email and password** (with *Forgot 
 | Screen | What happens |
 | --- | --- |
 | **Sign in** tab (email + password) | Correct password: you're in. Refused: StockLoop checks the email with `account_status`. No account → you go to **Create account** with the email filled in. Account exists → "Wrong password". Google-only → "use Continue with Google". |
-| **Mobile number** tab (beside it) | The number is checked **before** any SMS is sent. No account → **Create account**. Account with a verified number → SMS code → you're in. It never creates a new login. |
+| **Mobile number** tab (beside it) | The number is checked first. No account → **Create account**. Account → enter the 6-digit code → you're in. It never creates a new login. |
 | **Continue with Google** (below both) | Existing StockLoop account → you're in. New Google account → "Create your StockLoop account?" → the same form, with name and email from Google. |
 | **Create account** | Full name, mobile number, email, password (twice), business name, type of business, area, full address, and the confirmation tick. Shop phone and GSTIN are optional, under *More business details*. An email or mobile that already has an account is refused. With *Confirm email* on, the details wait on the login and are saved the first time you sign in after opening the link. |
-| **Verify your mobile number** | Straight after creating an account, one SMS code adds the number to the login so the Mobile number tab works for it. It can be skipped. |
-| **Forgot password?** | Three ways: **Old password** (type the old one and a new one), **Email link**, or **Mobile code** (SMS code, then choose a new password). |
+| **Verify your mobile number** | Straight after creating an account, the 6-digit code adds the number to the login so the Mobile number tab works for it. It can be skipped. |
+| **Forgot password?** | Three ways: **Old password** (type the old one and a new one), **Email link**, or **Mobile code** (the 6-digit code, then choose a new password). |
 
 `account_status` only answers one word (`none`, `password`, `google`, `mobile`, `verified`, `unverified` or `invalid`), never names or ids. It does let anyone check whether an email or number is registered, so turn on CAPTCHA and keep the auth rate limits on in Supabase.
 
@@ -229,7 +231,7 @@ They cover:
 
 ### Browser check (optional)
 
-`npm run check:browser` checks the home page (logo and name in the top bar, the location picks the nearest area, areas can be chosen by hand, the sign-in page has no menu), creates an account with email and password (confirm email, then mobile verification by SMS), checks a wrong password, an unknown email and an unknown mobile number (both go to Create account), signs in by SMS code (including a wrong code), resets the password with the old password and with a mobile code, creates an account through Google (including a mobile number that is already taken), then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
+`npm run check:browser` checks the home page (logo and name in the top bar, the location picks the nearest area, areas can be chosen by hand, the sign-in page has no menu), creates an account with email and password (confirm email, then mobile verification with the code), checks a wrong password, an unknown email and an unknown mobile number (both go to Create account), signs in with the mobile code (including a wrong code), resets the password with the old password and with a mobile code, creates an account through Google (including a mobile number that is already taken), then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
 
 ---
 
@@ -269,10 +271,10 @@ Choose an area and tap **Ask AI for Stock**. Signed-in shops ask in their own wo
 
 ## Firebase sign-in (Google and mobile OTP)
 
-With Firebase set up, *Continue with Google* and the *Mobile number* tab sign in through Firebase, and Supabase stays the database. The browser signs in with Firebase, then `/api/firebase-session` checks the Firebase token against Google's keys and opens the StockLoop session. Without the Firebase settings the app falls back to Supabase's own Google and SMS sign-in.
+With Firebase set up, *Continue with Google* signs in through Firebase, and Supabase stays the database. (The *Mobile number* tab uses the fixed sign-in code above, not Firebase.) The browser signs in with Firebase, then `/api/firebase-session` checks the Firebase token against Google's keys and opens the StockLoop session. Without the Firebase settings the app falls back to Supabase's own Google and SMS sign-in.
 
 1. [console.firebase.google.com](https://console.firebase.google.com) → *Add project* (name it StockLoop).
-2. *Build → Authentication → Get started → Sign-in method*: turn on **Google** and **Phone**. SMS for real numbers needs the **Blaze** (pay-as-you-go) plan; add a few *Phone numbers for testing* to try it free.
+2. *Build → Authentication → Get started → Sign-in method*: turn on **Google**.
 3. *Authentication → Settings → Authorized domains*: add `stock-loop.vercel.app` (and `localhost` is there already).
 4. *Project settings → General → Your apps → Web (</>)*: register the app and copy `apiKey`, `authDomain`, `projectId`, `appId` into `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` (these are public web settings).
 5. Supabase → *Project settings → API keys* → copy the **secret** key into the server-only variable `SUPABASE_SECRET_KEY` (Vercel env vars and `.env.local` only; never `VITE_`, never in a commit).

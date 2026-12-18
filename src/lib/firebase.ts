@@ -1,8 +1,8 @@
-import type { Auth, ConfirmationResult, RecaptchaVerifier } from 'firebase/auth';
+import type { Auth } from 'firebase/auth';
 import { db } from './supabase';
 
 /**
- * Firebase sign-in (Google and mobile number + SMS code). Firebase proves who
+ * Firebase sign-in (Google). Mobile number sign-in uses a fixed code, see signInWithPhoneCode. Firebase proves who
  * you are; /api/firebase-session then opens your StockLoop session. Turned on
  * by the VITE_FIREBASE_* settings; without them the app uses Supabase sign-in.
  */
@@ -31,22 +31,36 @@ function firebaseAuth(): Promise<Auth> {
 
 export type FirebaseResult = { status: 'ok' } | { status: 'new'; phone: string } | { status: 'linked'; phone: string };
 
-async function exchange(idToken: string, mode?: 'link-phone'): Promise<FirebaseResult> {
+async function openSession(payload: Record<string, unknown>, mode?: 'link-phone'): Promise<FirebaseResult> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (mode) {
     const { data } = await db().auth.getSession();
     if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
   }
-  const res = await fetch('/api/firebase-session', { method: 'POST', headers, body: JSON.stringify({ idToken, mode }) });
+  const res = await fetch('/api/firebase-session', { method: 'POST', headers, body: JSON.stringify({ ...payload, mode }) });
   const body = (res.headers.get('content-type') ?? '').includes('json') ? await res.json() : {};
   if (!res.ok) throw new Error(body.error || 'Sign-in could not be finished. Please try again.');
   if (body.status === 'ok') {
     const { error } = await db().auth.verifyOtp({ token_hash: body.tokenHash, type: 'magiclink' });
     if (error) throw error;
   }
+  return body as FirebaseResult;
+}
+
+async function exchange(idToken: string, mode?: 'link-phone'): Promise<FirebaseResult> {
+  const result = await openSession({ idToken }, mode);
   // StockLoop keeps its own session; the Firebase one is not needed any more.
   void firebaseAuth().then((a) => a.signOut());
-  return body as FirebaseResult;
+  return result;
+}
+
+/**
+ * Mobile number + sign-in code. No SMS is sent: the server checks the fixed code.
+ * Signs in (status ok), says the number has no account (new), or with mode
+ * "link-phone" adds the number to the signed-in login (linked).
+ */
+export function signInWithPhoneCode(phone: string, code: string, mode?: 'link-phone'): Promise<FirebaseResult> {
+  return openSession({ phone, code }, mode);
 }
 
 export async function signInWithGoogleViaFirebase(): Promise<FirebaseResult> {
@@ -56,48 +70,6 @@ export async function signInWithGoogleViaFirebase(): Promise<FirebaseResult> {
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(auth, provider);
   return exchange(await cred.user.getIdToken());
-}
-
-let verifier: RecaptchaVerifier | null = null;
-
-/**
- * Sends the SMS code. `slotId` is an empty element on the page; each send gets a
- * brand-new box inside it, because Firebase can't reuse a reCAPTCHA box after
- * clear() — reusing it is what made "Send a new code" fail.
- */
-export async function sendPhoneCode(phone: string, slotId: string): Promise<ConfirmationResult> {
-  const auth = await firebaseAuth();
-  const { RecaptchaVerifier, signInWithPhoneNumber } = await import('firebase/auth');
-  try {
-    verifier?.clear(); // the previous check may belong to a page that is gone
-  } catch {
-    /* already removed */
-  }
-  verifier = null;
-  const slot = document.getElementById(slotId);
-  if (!slot) throw new Error('Please reload the page and try again.');
-  slot.replaceChildren();
-  const box = document.createElement('div');
-  slot.appendChild(box);
-  verifier = new RecaptchaVerifier(auth, box, { size: 'invisible' });
-  try {
-    return await signInWithPhoneNumber(auth, phone, verifier);
-  } catch (e) {
-    // Firebase docs: reset the check after a failed send so the next try works.
-    try {
-      verifier.clear();
-    } catch {
-      /* ignore */
-    }
-    verifier = null;
-    slot.replaceChildren();
-    throw e;
-  }
-}
-
-export async function confirmPhoneCode(confirmation: ConfirmationResult, code: string, mode?: 'link-phone'): Promise<FirebaseResult> {
-  const cred = await confirmation.confirm(code);
-  return exchange(await cred.user.getIdToken(), mode);
 }
 
 /** Plain-English messages for Firebase errors. */

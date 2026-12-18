@@ -157,6 +157,29 @@ async function handleAuth(req, res, url) {
     newCode(phone);
     return send(res, 200, { message_id: randomUUID() });
   }
+  // ---- admin calls from the server functions (secret key only)
+  if (url.pathname === '/auth/v1/admin/generate_link' && req.method === 'POST') {
+    if (!isServer(req)) return send(res, 401, { msg: 'secret key required' });
+    const { rows: [u] } = await pool.query('select id from auth.users where email = lower($1)', [String(body.email ?? '')]);
+    if (!u) return send(res, 404, { msg: 'User not found' });
+    const hash = randomUUID();
+    magicLinks.set(hash, u.id);
+    return send(res, 200, { id: u.id, hashed_token: hash, action_link: 'x', properties: { hashed_token: hash } });
+  }
+  if (url.pathname.startsWith('/auth/v1/admin/users/') && req.method === 'PUT') {
+    if (!isServer(req)) return send(res, 401, { msg: 'secret key required' });
+    const id = url.pathname.split('/').pop();
+    if (body.phone) await pool.query('update auth.users set phone = $2 where id::text = $1', [id, String(body.phone).replace(/\D/g, '')]);
+    const { rows: [row] } = await pool.query('select id, email, phone from auth.users where id::text = $1', [id]);
+    return row ? send(res, 200, userJson(row)) : send(res, 404, { msg: 'User not found' });
+  }
+  if (url.pathname === '/auth/v1/verify' && req.method === 'POST' && body.token_hash) {
+    const id = magicLinks.get(String(body.token_hash));
+    magicLinks.delete(String(body.token_hash)); // one-time
+    if (!id) return send(res, 403, { code: 'otp_expired', msg: 'Token has expired or is invalid' });
+    const { rows: [row] } = await pool.query('select id, email, phone from auth.users where id = $1', [id]);
+    return send(res, 200, session(row));
+  }
   if (url.pathname === '/auth/v1/verify' && req.method === 'POST' && body.phone) {
     const phone = String(body.phone).replace(/\D/g, '');
     const expected = smsCodes.get(phone);
@@ -283,7 +306,7 @@ async function asCaller(claims, fn) {
   try {
     await client.query('begin');
     await client.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
-    await client.query(claims.role === 'authenticated' ? 'set local role authenticated' : 'set local role anon');
+    await client.query(claims.role === 'authenticated' ? 'set local role authenticated' : claims.role === 'service_role' ? 'set local role service_role' : 'set local role anon');
     const out = await fn(client);
     await client.query('commit');
     return out;
@@ -374,8 +397,13 @@ async function callRpc(client, fn, args) {
   return meta.is_void ? null : r;
 }
 
+// The server functions (/api/*) call with this test-only secret key, like the real secret key.
+const SECRET = 'sb_secret_local_test_only';
+const isServer = (req) => req.headers.apikey === SECRET;
+const magicLinks = new Map(); // one-time token hash -> user id
+
 async function handleRest(req, res, url) {
-  const claims = verify((req.headers.authorization ?? '').replace(/^Bearer /i, '')) ?? { role: 'anon' };
+  const claims = isServer(req) ? { role: 'service_role' } : verify((req.headers.authorization ?? '').replace(/^Bearer /i, '')) ?? { role: 'anon' };
   const path = url.pathname.replace(/^\/rest\/v1\//, '');
   try {
     if (path.startsWith('rpc/') && req.method === 'POST') {

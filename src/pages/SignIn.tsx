@@ -1,6 +1,5 @@
-import { useRef, useState } from 'react';
-import type { ConfirmationResult } from 'firebase/auth';
-import { confirmPhoneCode, firebaseEnabled, friendlyFirebaseError, sendPhoneCode } from '../lib/firebase';
+import { useState } from 'react';
+import { signInWithPhoneCode } from '../lib/firebase';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { accountStatus } from '../lib/api';
@@ -10,7 +9,6 @@ import { EMAIL_RE } from '../components/AccountForm';
 import { GoogleButton } from '../components/GoogleButton';
 import { ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
 import { PasswordInput } from '../components/PasswordInput';
-import { useCooldown } from '../lib/useCooldown';
 
 type Tab = 'email' | 'mobile';
 
@@ -18,8 +16,8 @@ type Tab = 'email' | 'mobile';
  * Sign in. Two tabs side by side:
  *   Sign in        → email + password. If the password is refused, we check whether the
  *                    email has an account at all; if not, you go to Create account.
- *   Mobile number  → mobile + SMS code, only for numbers that already have an account.
- *                    An unknown number goes to Create account; no SMS is sent and no
+ *   Mobile number  → mobile + 6-digit code, only for numbers that already have an account.
+ *                    An unknown number goes to Create account; no
  *                    login is made.
  * Continue with Google sits below both. After Google, /setup asks to create an account
  * if that Google account doesn't have a StockLoop shop yet.
@@ -36,8 +34,6 @@ export default function SignIn() {
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
-  const confirmation = useRef<ConfirmationResult | null>(null);
-  const [resendIn, startCooldown] = useCooldown();
   const [info, setInfo] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   // Supabase puts an error in the address bar if a Google sign-in or an email link failed.
   const [error, setError] = useState<string | null>(() => {
@@ -114,46 +110,16 @@ export default function SignIn() {
     if (!phone) return setError('Enter a 10-digit mobile number, like 98480 12345.');
     setBusy('sms');
     try {
-      // Check first, so an unknown number never gets an SMS or a new login.
+      // Check first, so an unknown number goes to Create account.
       const status = await accountStatus({ phone });
       if (status === 'none') {
         return navigate('/signup', { state: { phone, notice: `No account uses ${formatMobile(phone)} yet. Create your account below.` } });
       }
-      if (!firebaseEnabled && status === 'unverified') {
-        return setError('This number is on an account but is not verified for SMS sign-in yet. Sign in with your email and password, then verify your number.');
-      }
-      // Go straight to the code box; the SMS is sent from there.
       setCodeSentTo(phone);
       setCode('');
+      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
     } catch (err) {
       setError(friendlyAuthError(err));
-      return;
-    } finally {
-      setBusy(null);
-    }
-    await deliverCode(phone);
-  }
-
-  /** Sends (or re-sends) the SMS code to a number that has an account. */
-  async function deliverCode(phone: string) {
-    setError(null);
-    setInfo(`Sending code to ${formatMobile(phone)}…`);
-    setBusy('sms');
-    confirmation.current = null;
-    try {
-      if (firebaseEnabled) {
-        // Firebase sends the SMS; the code proves the number, so it also works for numbers not yet verified.
-        confirmation.current = await sendPhoneCode(phone, 'recaptcha-slot');
-      } else {
-        // Never create a login here.
-        const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
-        if (error) throw error;
-      }
-      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
-      startCooldown(30);
-    } catch (err) {
-      setInfo(null);
-      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
     } finally {
       setBusy(null);
     }
@@ -164,23 +130,17 @@ export default function SignIn() {
     setError(null);
     if (!codeSentTo) return;
     const token = code.replace(/\s/g, '');
-    if (!/^\d{4,10}$/.test(token)) return setError('Enter the code from the SMS.');
+    if (!/^\d{6}$/.test(token)) return setError('Enter the 6-digit code.');
     setBusy('verify');
     try {
-      if (firebaseEnabled) {
-        if (!confirmation.current) throw new Error('The code has not been sent yet. Tap "Send a new code".');
-        const result = await confirmPhoneCode(confirmation.current, token);
-        if (result.status === 'new') {
-          return navigate('/signup', { state: { phone: codeSentTo, notice: `${formatMobile(codeSentTo)} is verified. Create your account below.` } });
-        }
-        return; // Signed in: this page now sends you on.
+      const result = await signInWithPhoneCode(codeSentTo, token);
+      if (result.status === 'new') {
+        return navigate('/signup', { state: { phone: codeSentTo, notice: `${formatMobile(codeSentTo)} is verified. Create your account below.` } });
       }
-      const { error } = await db().auth.verifyOtp({ phone: codeSentTo, token, type: 'sms' });
-      if (error) throw error;
       // Signed in: this page now sends you on.
     } catch (err) {
       setInfo(null);
-      setError(firebaseEnabled ? friendlyFirebaseError(err) : friendlyAuthError(err));
+      setError(friendlyAuthError(err));
     } finally {
       setBusy(null);
     }
@@ -226,7 +186,7 @@ export default function SignIn() {
           </form>
         ) : !codeSentTo ? (
           <form id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" className="auth-form" onSubmit={sendCode} noValidate>
-            <Field label="Mobile number" htmlFor="auth-mobile" hint="The number on your StockLoop account. We'll send a one-time code by SMS; standard SMS rates may apply.">
+            <Field label="Mobile number" htmlFor="auth-mobile" hint="The number on your StockLoop account. Then enter your 6-digit code.">
               <input id="auth-mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={mobile} onChange={(e) => setMobile(e.target.value)} />
             </Field>
             <div className="actions">
@@ -245,11 +205,9 @@ export default function SignIn() {
               <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy === 'verify'}>
                 Change number
               </button>
-              <button type="button" className="link" onClick={() => void deliverCode(codeSentTo)} disabled={busy !== null || resendIn > 0}>
-                {busy === 'sms' ? 'Sending…' : resendIn > 0 ? `Send a new code (${resendIn}s)` : 'Send a new code'}
-              </button>
+
               <button type="submit" className="btn btn-primary" disabled={busy !== null || code.length !== 6}>
-                {busy === 'verify' ? 'Checking…' : busy === 'sms' ? 'Sending code…' : 'Verify and sign in'}
+                {busy === 'verify' ? 'Checking…' : 'Verify and sign in'}
               </button>
             </div>
           </form>
@@ -259,7 +217,6 @@ export default function SignIn() {
           <span>or</span>
         </p>
         <GoogleButton onError={(m) => { setInfo(null); setError(m); }} disabled={busy !== null} />
-        <div id="recaptcha-slot" />
       </div>
       <p>
         New to StockLoop? <Link to="/signup">Create account</Link>

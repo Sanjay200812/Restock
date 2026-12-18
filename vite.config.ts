@@ -48,6 +48,7 @@ export default defineConfig(({ mode }) => {
           url: supabaseUrl,
           secretKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
           projectId: clean(env.FIREBASE_PROJECT_ID) || firebase.projectId,
+          phoneCode: env.PHONE_LOGIN_CODE || '123456',
         });
         server.middlewares.use('/api/firebase-session', (req, res) => { void firebaseApi(req, res); });
         const emailApi = dealEmail({

@@ -1,4 +1,4 @@
-// Browser check of sign-in (email + password, mobile + SMS code, Google), Create account,
+// Browser check of sign-in (email + password, mobile + 6-digit code, Google), Create account,
 // password reset and the demo pickup flow at desktop and phone widths.
 //
 //   TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm run check:browser
@@ -159,10 +159,6 @@ async function flow(browser, label, contextOptions, app) {
   expect(true, 'the area can also be chosen by hand');
 
   const n = label === 'desktop' ? '1' : '2';
-  const smsCode = async (digits) => {
-    const r = await fetch(`http://127.0.0.1:54331/__test/last-sms-code?phone=91${digits}`);
-    return (await r.json()).code;
-  };
   const fillBusiness = async (name, area, address) => {
     await page.getByLabel('Business name').fill(name);
     await page.getByLabel('Type of business').selectOption({ label: 'Grocery or kirana store' });
@@ -227,7 +223,7 @@ async function flow(browser, label, contextOptions, app) {
   expect(true, 'after confirming, the first sign-in saves the business with no second form');
   await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel(/6-digit code sent to/).waitFor();
-  await page.getByLabel(/6-digit code sent to/).fill(await smsCode(mobile));
+  await page.getByLabel(/6-digit code sent to/).fill('123456');
   await shot('0b-verify-mobile');
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   await signedInAs(page, `Ravi Traders ${label}`);
@@ -262,14 +258,14 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel(/6-digit code sent to/).fill('000000');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
-  await page.getByText('That code is wrong or has expired').waitFor();
-  expect(true, 'a wrong SMS code is refused');
+  await page.getByText('That code is not right').waitFor();
+  expect(true, 'a wrong code is refused');
   await page.getByLabel(/6-digit code sent to/).waitFor();
-  await page.getByLabel(/6-digit code sent to/).fill(await smsCode(mobile));
+  await page.getByLabel(/6-digit code sent to/).fill('123456');
   await shot('0d-sms-code');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await signedInAs(page, `Ravi Traders ${label}`);
-  expect(true, 'mobile number + SMS code signs in to the existing account');
+  expect(true, 'mobile number + 6-digit code signs in to the existing account');
   await signOut(page);
 
   // 1c. Reset password with the old password, then with a mobile code.
@@ -295,7 +291,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('textbox', { name: 'Mobile number' }).fill(mobile);
   await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel(/6-digit code sent to/).waitFor();
-  await page.getByLabel(/6-digit code sent to/).fill(await smsCode(mobile));
+  await page.getByLabel(/6-digit code sent to/).fill('123456');
   await page.getByRole('button', { name: 'Verify code' }).click();
   await page.getByRole('heading', { name: 'Choose a new password' }).waitFor();
   await page.getByLabel('New password', { exact: true }).fill(pw + '-3');
@@ -447,6 +443,7 @@ try {
     await start('node', ['node_modules/vite/bin/vite.js', '--port', '5179', '--strictPort'], {
       VITE_SUPABASE_URL: 'http://127.0.0.1:54331',
       VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_test_only',
+      SUPABASE_SECRET_KEY: 'sb_secret_local_test_only',
     }, /Local:/),
   );
   // PW_CHANNEL=msedge (or chrome) uses an installed browser instead of a Playwright download.
