@@ -56,6 +56,7 @@ describe('order emails', () => {
   it('skips test-store addresses that cannot receive mail', () => {
     const mails = buildMails('placed', deal({ seller_email: 'guntur1@example.com' }), 'https://x.app');
     expect(mails.map((m) => m.to)).toEqual(['buyer@shop.in']);
+    expect(buildMails('placed', deal({ seller_email: 'stockloop1@demo.com' }), 'https://x.app').map((m) => m.to)).toEqual(['buyer@shop.in']);
   });
 
   it('swaps say what is offered instead of a price', () => {

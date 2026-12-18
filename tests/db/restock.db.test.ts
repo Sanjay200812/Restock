@@ -100,7 +100,7 @@ run('StockLoop database rules', () => {
 
     it('gives every area a map position, includes Mothadaka, and marks no shop as demo by default', async () => {
       const { rows } = await anon.query('select name, latitude, longitude from public.areas order by name');
-      expect(rows.map((r) => r.name)).toEqual(['Chilakaluripet', 'Guntur', 'Mothadaka', 'Narasaraopet']);
+      expect(rows.map((r) => r.name)).toEqual(['Guntur', 'Mothadaka', 'Narasaraopet']);
       for (const r of rows) {
         expect(r.latitude).toBeGreaterThan(15.5);
         expect(r.longitude).toBeGreaterThan(79.5);

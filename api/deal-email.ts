@@ -140,8 +140,8 @@ ${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#
       ]);
       break;
   }
-  // Test-store addresses (example.com) cannot receive mail.
-  return mails.filter((m) => !/@example\.(com|org|net)$/i.test(m.to));
+  // Made-up store addresses (example.com, demo.com) are never mailed.
+  return mails.filter((m) => !/@(example\.(com|org|net)|demo\.com)$/i.test(m.to));
 }
 
 export function dealEmail(config: Config, sendMail: SendMail = resendSender(config.resendKey, config.from)) {

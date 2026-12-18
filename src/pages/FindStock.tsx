@@ -189,7 +189,7 @@ function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: 
         <li>
           <span className="how-num">1</span>
           <strong>Choose your area</strong>
-          <span>Guntur, Narasaraopet, Chilakaluripet or Mothadaka.</span>
+          <span>Guntur, Narasaraopet or Mothadaka.</span>
         </li>
         <li>
           <span className="how-num">2</span>

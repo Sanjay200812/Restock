@@ -208,7 +208,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByLabel('Email').fill(emailUser);
   await page.getByLabel('Password', { exact: true }).fill('short');
   await page.getByLabel('Type the password again').fill('short');
-  await fillBusiness(`Ravi Traders ${label}`, 'Chilakaluripet', 'Shop 3, Bus Stand Road, Chilakaluripet 522616');
+  await fillBusiness(`Ravi Traders ${label}`, 'Mothadaka', 'Shop 3, Bus Stand Road, Mothadaka 522236');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   expect(await page.getByText('at least 8 characters', { exact: false }).first().isVisible(), 'a short password is refused');
   await page.getByLabel('Password', { exact: true }).fill(pw);
