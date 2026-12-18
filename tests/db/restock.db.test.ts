@@ -1,0 +1,424 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createTestDb, ids, Session, TEST_DATABASE_URL, type TestDb } from './harness';
+
+/**
+ * Database rule tests. They run against a throwaway local PostgreSQL given in
+ * TEST_DATABASE_URL (see README → "Running the database tests"). Without it
+ * they are skipped, and the test run says so.
+ */
+const run = TEST_DATABASE_URL ? describe : describe.skip;
+if (!TEST_DATABASE_URL) {
+  console.warn('[restock] TEST_DATABASE_URL is not set: database rule tests are SKIPPED.');
+}
+
+run('Restock database rules', () => {
+  let db: TestDb;
+  let cafe: Session;
+  let packaging: Session;
+  let bakery: Session;
+  let anon: Session;
+  let outsider: Session;
+
+  beforeAll(async () => {
+    db = await createTestDb();
+    cafe = await Session.open(db.dbUrl, ids.cafeUser);
+    packaging = await Session.open(db.dbUrl, ids.packagingUser);
+    bakery = await Session.open(db.dbUrl, ids.bakeryUser);
+    anon = await Session.open(db.dbUrl, null);
+    outsider = await Session.open(db.dbUrl, ids.outsiderUser);
+  }, 60_000);
+
+  afterAll(async () => {
+    for (const s of [cafe, packaging, bakery, anon, outsider]) await s?.close();
+    await db?.close();
+  });
+
+  // Reset stock and deals before each test so they don't depend on each other.
+  beforeEach(async () => {
+    await db.admin.query(`delete from public.deals; delete from public.stock_requests;`);
+    await db.admin.query(`
+      update public.listings set quantity_held = 0, status = 'active', price_per_unit = 100, unit = 'pack',
+        quantity_on_hand = 20 where id = $1;
+      `, [ids.boxes]);
+    await db.admin.query(`update public.listings set quantity_held = 0, quantity_on_hand = 15, status = 'active' where id = $1`, [ids.straws]);
+    await db.admin.query(`update public.listings set quantity_held = 0, quantity_on_hand = 30, status = 'active' where id = $1`, [ids.gunturCups]);
+    await db.admin.query(`delete from public.listings where id not in ($1, $2, $3, $4)`, [ids.boxes, ids.gunturCups, ids.cakeBoxes, ids.straws]);
+  });
+
+  async function listing(id: string) {
+    const { rows } = await db.admin.query(
+      'select quantity_on_hand, quantity_held, quantity_available from public.listings where id = $1',
+      [id],
+    );
+    return rows[0] as { quantity_on_hand: number; quantity_held: number; quantity_available: number };
+  }
+
+  async function deal(id: string) {
+    const { rows } = await db.admin.query('select * from public.deals where id = $1', [id]);
+    return rows[0];
+  }
+
+  describe('area and shop filtering', () => {
+    it('shows only shops with active listings in the chosen area', async () => {
+      const shopsIn = async (area: string) =>
+        (
+          await anon.query(
+            `select distinct s.name from public.listings l join public.shops s on s.id = l.shop_id
+              where l.area_id = $1 and l.status = 'active' and l.quantity_available > 0 order by 1`,
+            [area],
+          )
+        ).rows.map((r) => r.name);
+
+      expect(await shopsIn(ids.narasaraopet)).toEqual(['Mothadaka Cafe', 'Palnadu Packaging']);
+      expect(await shopsIn(ids.guntur)).toEqual(['Brodipet Bake Supplies', 'Palnadu Packaging']);
+    });
+
+    it("shows only the selected shop's stock in the selected area", async () => {
+      const { rows } = await anon.query(
+        `select name from public.listings where shop_id = $1 and area_id = $2 and status = 'active'`,
+        [ids.packaging, ids.narasaraopet],
+      );
+      expect(rows.map((r) => r.name)).toEqual(['Takeaway boxes']); // not the Guntur paper cups
+    });
+
+    it('lets signed-out visitors browse listings but not deals or requests', async () => {
+      const { rows } = await anon.query('select count(*)::int as n from public.listings');
+      expect(rows[0].n).toBe(4);
+      await expect(anon.query('select * from public.deals')).rejects.toThrow(/permission denied/);
+      await expect(anon.query('select * from public.stock_requests')).rejects.toThrow(/permission denied/);
+      await expect(anon.query('select * from public.shop_members')).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  describe('demo: full pickup', () => {
+    it('order 8 packs for ₹800, accept, 12 remain, pickup, ₹800 in completed sales', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 8 });
+      let d = await deal(dealId);
+      expect(d.status).toBe('pending');
+      expect(Number(d.total_price)).toBe(800);
+      expect(Number(d.unit_price)).toBe(100);
+      expect(d.buyer_shop_id).toBe(ids.cafe);
+      expect(d.seller_shop_id).toBe(ids.packaging);
+      // A pending order holds nothing.
+      expect((await listing(ids.boxes)).quantity_available).toBe(20);
+
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 20, quantity_held: 8, quantity_available: 12 });
+      expect((await deal(dealId)).status).toBe('held');
+
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      // Pickup must not subtract a second time from what's available.
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 12, quantity_held: 0, quantity_available: 12 });
+      d = await deal(dealId);
+      expect(d.status).toBe('picked_up');
+
+      expect(Number(await packaging.rpc('completed_sales_total'))).toBe(800);
+      expect(Number(await cafe.rpc('completed_sales_total'))).toBe(0);
+
+      // A picked-up deal cannot be cancelled or picked up again.
+      await expect(cafe.rpc('cancel_deal', { p_deal_id: dealId })).rejects.toThrow(/already picked up/);
+      await expect(packaging.rpc('mark_picked_up', { p_deal_id: dealId })).rejects.toThrow(/held for pickup/);
+      expect((await listing(ids.boxes)).quantity_on_hand).toBe(12);
+    });
+
+    it('computes price from the database, not the browser', async () => {
+      // There is no price parameter at all; and later price edits do not change a placed order.
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 3 });
+      await db.admin.query('update public.listings set price_per_unit = 999 where id = $1', [ids.boxes]);
+      expect(Number((await deal(dealId)).total_price)).toBe(300);
+    });
+  });
+
+  describe('cancellation', () => {
+    it('cancelling a held order restores stock exactly once', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 8 });
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      expect((await listing(ids.boxes)).quantity_available).toBe(12);
+
+      await cafe.rpc('cancel_deal', { p_deal_id: dealId });
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 20, quantity_held: 0, quantity_available: 20 });
+      const d = await deal(dealId);
+      expect(d.status).toBe('cancelled');
+      expect(d.cancel_reason).toBe('cancelled_by_buyer');
+
+      await expect(packaging.rpc('cancel_deal', { p_deal_id: dealId })).rejects.toThrow(/already cancelled/);
+      expect((await listing(ids.boxes)).quantity_held).toBe(0);
+    });
+
+    it('two simultaneous cancels release stock only once', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 5 });
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      const results = await Promise.allSettled([
+        cafe.rpc('cancel_deal', { p_deal_id: dealId }),
+        packaging.rpc('cancel_deal', { p_deal_id: dealId }),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 20, quantity_held: 0, quantity_available: 20 });
+    });
+
+    it('seller can cancel a held order; cancelling a pending order changes no stock', async () => {
+      const a = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 4 });
+      await packaging.rpc('cancel_deal', { p_deal_id: a });
+      expect((await deal(a)).cancel_reason).toBe('cancelled_by_seller');
+      expect((await listing(ids.boxes)).quantity_held).toBe(0);
+    });
+
+    it('seller can decline a pending order but not a held one', async () => {
+      const a = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 2 });
+      await expect(cafe.rpc('decline_deal', { p_deal_id: a })).rejects.toThrow(/Only the seller/);
+      await packaging.rpc('decline_deal', { p_deal_id: a });
+      expect((await deal(a)).cancel_reason).toBe('declined');
+
+      const b = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 2 });
+      await packaging.rpc('accept_deal', { p_deal_id: b });
+      await expect(packaging.rpc('decline_deal', { p_deal_id: b })).rejects.toThrow(/waiting for the seller/);
+    });
+  });
+
+  describe('swaps', () => {
+    it('holds both sides on accept and moves both on pickup', async () => {
+      const dealId = await cafe.rpc<string>('offer_swap', {
+        p_listing_id: ids.boxes, p_quantity: 2, p_offered_listing_id: ids.straws, p_offered_quantity: 5,
+      });
+      const d = await deal(dealId);
+      expect(d.kind).toBe('swap');
+      expect(Number(d.total_price)).toBe(0);
+
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      expect((await listing(ids.boxes)).quantity_held).toBe(2);
+      expect((await listing(ids.straws)).quantity_held).toBe(5);
+
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 18, quantity_held: 0, quantity_available: 18 });
+      expect(await listing(ids.straws)).toEqual({ quantity_on_hand: 10, quantity_held: 0, quantity_available: 10 });
+      // Swaps are not sales.
+      expect(Number(await packaging.rpc('completed_sales_total'))).toBe(0);
+    });
+
+    it('holds neither side if the offered stock ran out before acceptance', async () => {
+      const dealId = await cafe.rpc<string>('offer_swap', {
+        p_listing_id: ids.boxes, p_quantity: 2, p_offered_listing_id: ids.straws, p_offered_quantity: 10,
+      });
+      // The cafe sells most of its straws elsewhere in the meantime.
+      await db.admin.query('update public.listings set quantity_on_hand = 3 where id = $1', [ids.straws]);
+      await expect(packaging.rpc('accept_deal', { p_deal_id: dealId })).rejects.toThrow(/Not enough stock: Paper straws/);
+      expect((await listing(ids.boxes)).quantity_held).toBe(0);
+      expect((await listing(ids.straws)).quantity_held).toBe(0);
+      expect((await deal(dealId)).status).toBe('pending');
+    });
+
+    it('cancelling a held swap releases both sides', async () => {
+      const dealId = await cafe.rpc<string>('offer_swap', {
+        p_listing_id: ids.boxes, p_quantity: 2, p_offered_listing_id: ids.straws, p_offered_quantity: 5,
+      });
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      await packaging.rpc('cancel_deal', { p_deal_id: dealId });
+      expect((await listing(ids.boxes)).quantity_held).toBe(0);
+      expect((await listing(ids.straws)).quantity_held).toBe(0);
+    });
+
+    it("cannot offer another shop's listing", async () => {
+      await expect(
+        cafe.rpc('offer_swap', {
+          p_listing_id: ids.boxes, p_quantity: 1, p_offered_listing_id: ids.cakeBoxes, p_offered_quantity: 1,
+        }),
+      ).rejects.toThrow(/your own active listings/);
+    });
+  });
+
+  describe('simultaneous acceptance', () => {
+    it('two accepts racing for the same stock never oversell', async () => {
+      // Two buyers each want 15 of the 20 packs.
+      const a = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 15 });
+      const b = await bakery.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 15 });
+      const packaging2 = await Session.open(db.dbUrl, ids.packagingUser);
+      try {
+        const results = await Promise.allSettled([
+          packaging.rpc('accept_deal', { p_deal_id: a }),
+          packaging2.rpc('accept_deal', { p_deal_id: b }),
+        ]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(String(rejected.reason)).toMatch(/Not enough stock/);
+        expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 20, quantity_held: 15, quantity_available: 5 });
+      } finally {
+        await packaging2.close();
+      }
+    });
+
+    it('accepting the same deal twice at once holds it once', async () => {
+      const a = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 6 });
+      const packaging2 = await Session.open(db.dbUrl, ids.packagingUser);
+      try {
+        const results = await Promise.allSettled([
+          packaging.rpc('accept_deal', { p_deal_id: a }),
+          packaging2.rpc('accept_deal', { p_deal_id: a }),
+        ]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        expect((await listing(ids.boxes)).quantity_held).toBe(6);
+      } finally {
+        await packaging2.close();
+      }
+    });
+
+    it('many concurrent accepts on one listing stay within stock', async () => {
+      const dealIds: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        dealIds.push(await (i % 2 ? cafe : bakery).rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 7 }));
+      }
+      const sessions = await Promise.all(dealIds.map(() => Session.open(db.dbUrl, ids.packagingUser)));
+      try {
+        const results = await Promise.allSettled(dealIds.map((id, i) => sessions[i].rpc('accept_deal', { p_deal_id: id })));
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2); // 2 × 7 = 14 ≤ 20 < 21
+        expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 20, quantity_held: 14, quantity_available: 6 });
+      } finally {
+        await Promise.all(sessions.map((s) => s.close()));
+      }
+    });
+  });
+
+  describe('invalid input', () => {
+    it.each([0, -3])('rejects quantity %s', async (q) => {
+      await expect(cafe.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: q })).rejects.toThrow(/whole number greater than 0/);
+    });
+
+    it('rejects fractional and non-numeric quantities', async () => {
+      await expect(cafe.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: '2.5' })).rejects.toThrow(/integer/);
+      await expect(cafe.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: 'ten' })).rejects.toThrow(/integer/);
+      await expect(cafe.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: null })).rejects.toThrow(/whole number/);
+    });
+
+    it('rejects ordering more than is available', async () => {
+      await expect(cafe.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: 21 })).rejects.toThrow(/Only 20 pack available/);
+    });
+
+    it('does not let a shop order its own listing', async () => {
+      await expect(packaging.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: 1 })).rejects.toThrow(/own shop/);
+    });
+
+    it('validates listing fields', async () => {
+      const base = {
+        p_name: 'Foil rolls', p_category: 'packaging', p_condition: 'new', p_area_id: ids.narasaraopet,
+        p_quantity: 5, p_unit: 'roll', p_price: 50, p_pickup_window: 'Weekdays 10–5', p_notes: null,
+      };
+      await expect(cafe.rpc('create_listing', { ...base, p_price: -1 })).rejects.toThrow(/Price/);
+      await expect(cafe.rpc('create_listing', { ...base, p_price: 1.234 })).rejects.toThrow(/Price/);
+      await expect(cafe.rpc('create_listing', { ...base, p_quantity: 0 })).rejects.toThrow(/whole number/);
+      await expect(cafe.rpc('create_listing', { ...base, p_category: 'weapons' })).rejects.toThrow(/category/);
+      const id = await cafe.rpc<string>('create_listing', base);
+      const { rows } = await db.admin.query('select shop_id from public.listings where id = $1', [id]);
+      expect(rows[0].shop_id).toBe(ids.cafe); // shop comes from the login, not from input
+    });
+  });
+
+  describe('editing listings', () => {
+    it('cannot reduce stock below what is held for pickup', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 8 });
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      const edit = {
+        p_listing_id: ids.boxes, p_name: 'Takeaway boxes', p_category: 'packaging', p_condition: 'new',
+        p_area_id: ids.narasaraopet, p_unit: 'pack', p_price: 120, p_pickup_window: 'Mon–Sat, 10am–6pm', p_notes: null,
+      };
+      await expect(packaging.rpc('update_listing', { ...edit, p_quantity: 7 })).rejects.toThrow(/8 pack held for pickup/);
+      await expect(packaging.rpc('update_listing', { ...edit, p_quantity: 20, p_unit: 'box' })).rejects.toThrow(/unit/);
+      await packaging.rpc('update_listing', { ...edit, p_quantity: 8 });
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 8, quantity_held: 8, quantity_available: 0 });
+      // The held deal keeps its original price.
+      expect(Number((await deal(dealId)).total_price)).toBe(800);
+      await packaging.rpc('mark_picked_up', { p_deal_id: dealId });
+      expect(await listing(ids.boxes)).toEqual({ quantity_on_hand: 0, quantity_held: 0, quantity_available: 0 });
+    });
+
+    it("cannot archive a listing with open deals, or edit another shop's listing", async () => {
+      await cafe.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: 1 });
+      await expect(packaging.rpc('archive_listing', { p_listing_id: ids.boxes })).rejects.toThrow(/open deals/);
+      await expect(cafe.rpc('archive_listing', { p_listing_id: ids.boxes })).rejects.toThrow(/not found in your shop/);
+    });
+  });
+
+  describe('access between shops', () => {
+    it('only the buyer and seller shops can see a deal', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 1 });
+      const seen = async (s: Session) => (await s.query('select id from public.deals where id = $1', [dealId])).rowCount;
+      expect(await seen(cafe)).toBe(1);
+      expect(await seen(packaging)).toBe(1);
+      expect(await seen(bakery)).toBe(0);
+      expect(await seen(outsider)).toBe(0);
+    });
+
+    it('a third shop cannot accept, cancel or pick up someone else’s deal', async () => {
+      const dealId = await cafe.rpc<string>('place_order', { p_listing_id: ids.boxes, p_quantity: 1 });
+      await expect(bakery.rpc('accept_deal', { p_deal_id: dealId })).rejects.toThrow(/Deal not found/);
+      await expect(bakery.rpc('cancel_deal', { p_deal_id: dealId })).rejects.toThrow(/Deal not found/);
+      await expect(cafe.rpc('accept_deal', { p_deal_id: dealId })).rejects.toThrow(/Only the seller/);
+      await packaging.rpc('accept_deal', { p_deal_id: dealId });
+      await expect(cafe.rpc('mark_picked_up', { p_deal_id: dealId })).rejects.toThrow(/Only the seller/);
+      await expect(bakery.rpc('mark_picked_up', { p_deal_id: dealId })).rejects.toThrow(/Deal not found/);
+    });
+
+    it('blocks direct table writes from the browser roles', async () => {
+      await expect(cafe.query('update public.listings set quantity_held = 0 where id = $1', [ids.boxes])).rejects.toThrow(/permission denied/);
+      await expect(cafe.query(`insert into public.shop_members (shop_id, user_id) values ($1, $2)`, [ids.packaging, ids.cafeUser])).rejects.toThrow(/permission denied/);
+      await expect(cafe.query(`update public.deals set status = 'picked_up'`)).rejects.toThrow(/permission denied/);
+      await expect(anon.query(`delete from public.listings`)).rejects.toThrow(/permission denied/);
+    });
+
+    it('signed-out users and users without a shop cannot write', async () => {
+      await expect(anon.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: 1 })).rejects.toThrow(/permission denied/);
+      await expect(outsider.rpc('place_order', { p_listing_id: ids.boxes, p_quantity: 1 })).rejects.toThrow(/Set up your shop/);
+      await expect(cafe.rpc('_require_shop')).rejects.toThrow(/permission denied/);
+    });
+
+    it('a user sees only their own membership and can only join one shop', async () => {
+      const { rows } = await cafe.query('select shop_id from public.shop_members');
+      expect(rows).toEqual([{ shop_id: ids.cafe }]);
+      await expect(cafe.rpc('create_shop', { p_name: 'Second Shop', p_area_id: ids.guntur })).rejects.toThrow(/already belong/);
+    });
+
+    it('a new user can create exactly one shop', async () => {
+      const newUser = 'c0000000-0000-4000-8000-0000000000aa';
+      await db.admin.query(`insert into auth.users (id, email) values ($1, 'new@test.local') on conflict do nothing`, [newUser]);
+      const s = await Session.open(db.dbUrl, newUser);
+      try {
+        await expect(s.rpc('create_shop', { p_name: 'palnadu  PACKAGING', p_area_id: ids.guntur })).rejects.toThrow(/already exists/);
+        const shopId = await s.rpc<string>('create_shop', { p_name: 'Sattenapalli Stores', p_area_id: ids.guntur });
+        expect(await s.rpc('current_shop_id')).toBe(shopId);
+      } finally {
+        await s.close();
+      }
+    });
+  });
+
+  describe('Ask for Stock matching', () => {
+    it('matches other shops by normalized name, category, unit, area and enough stock', async () => {
+      const needed = new Date(Date.now() + 86_400_000).toISOString();
+      const req = await cafe.rpc<string>('create_stock_request', {
+        p_item_name: '  TAKEAWAY   Boxes ', p_category: 'packaging', p_area_id: ids.narasaraopet,
+        p_quantity: 10, p_unit: 'Pack', p_needed_by: needed,
+      });
+      const match = async () => (await cafe.query('select id from public.matching_listings($1)', [req])).rows.map((r) => r.id);
+      expect(await match()).toEqual([ids.boxes]);
+
+      // Not enough available stock → no match.
+      const big = await cafe.rpc<string>('create_stock_request', {
+        p_item_name: 'Takeaway boxes', p_category: 'packaging', p_area_id: ids.narasaraopet,
+        p_quantity: 25, p_unit: 'pack', p_needed_by: needed,
+      });
+      expect((await cafe.query('select id from public.matching_listings($1)', [big])).rowCount).toBe(0);
+
+      // Different area → no match.
+      const guntur = await cafe.rpc<string>('create_stock_request', {
+        p_item_name: 'Takeaway boxes', p_category: 'packaging', p_area_id: ids.guntur,
+        p_quantity: 1, p_unit: 'pack', p_needed_by: needed,
+      });
+      expect((await cafe.query('select id from public.matching_listings($1)', [guntur])).rowCount).toBe(0);
+
+      // A shop's own listings never match its own request.
+      const own = await packaging.rpc<string>('create_stock_request', {
+        p_item_name: 'Takeaway boxes', p_category: 'packaging', p_area_id: ids.narasaraopet,
+        p_quantity: 1, p_unit: 'pack', p_needed_by: needed,
+      });
+      expect((await packaging.query('select id from public.matching_listings($1)', [own])).rowCount).toBe(0);
+    });
+  });
+});

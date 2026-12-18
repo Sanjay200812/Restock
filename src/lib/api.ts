@@ -1,0 +1,181 @@
+import { db } from './supabase';
+import type { Area, Category, Condition, Deal, Listing, Shop, StockRequest } from './types';
+
+function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as T;
+}
+
+export async function getAreas(): Promise<Area[]> {
+  return unwrap(await db().from('areas').select('id, name').order('name'));
+}
+
+export async function getCategories(): Promise<Category[]> {
+  return unwrap(await db().from('categories').select('slug, label, sort_order').order('sort_order'));
+}
+
+export async function getShops(): Promise<Shop[]> {
+  return unwrap(await db().from('shops').select('id, name, area_id').order('name'));
+}
+
+export async function getShop(id: string): Promise<Shop | null> {
+  return unwrap(await db().from('shops').select('id, name, area_id').eq('id', id).maybeSingle());
+}
+
+/** Shops that have at least one active listing with stock in this area. */
+export async function getShopsInArea(areaId: string): Promise<{ shop: Shop; itemCount: number }[]> {
+  const rows = unwrap(
+    await db()
+      .from('listings')
+      .select('shop_id, shops!inner(id, name, area_id)')
+      .eq('area_id', areaId)
+      .eq('status', 'active')
+      .gt('quantity_available', 0),
+  ) as unknown as { shop_id: string; shops: Shop }[];
+  const byShop = new Map<string, { shop: Shop; itemCount: number }>();
+  for (const r of rows) {
+    const entry = byShop.get(r.shop_id) ?? { shop: r.shops, itemCount: 0 };
+    entry.itemCount += 1;
+    byShop.set(r.shop_id, entry);
+  }
+  return [...byShop.values()].sort((a, b) => a.shop.name.localeCompare(b.shop.name));
+}
+
+/** One shop's active stock in one area only. */
+export async function getShopInventory(shopId: string, areaId: string): Promise<Listing[]> {
+  return unwrap(
+    await db()
+      .from('listings')
+      .select('*')
+      .eq('shop_id', shopId)
+      .eq('area_id', areaId)
+      .eq('status', 'active')
+      .order('name'),
+  );
+}
+
+export async function getMyListings(shopId: string): Promise<Listing[]> {
+  return unwrap(
+    await db().from('listings').select('*').eq('shop_id', shopId).eq('status', 'active').order('created_at', { ascending: false }),
+  );
+}
+
+export interface ListingInput {
+  name: string;
+  category: string;
+  condition: Condition;
+  areaId: string;
+  quantity: number;
+  unit: string;
+  price: number;
+  pickupWindow: string;
+  notes: string;
+}
+
+function listingArgs(i: ListingInput) {
+  return {
+    p_name: i.name,
+    p_category: i.category,
+    p_condition: i.condition,
+    p_area_id: i.areaId,
+    p_quantity: i.quantity,
+    p_unit: i.unit,
+    p_price: i.price,
+    p_pickup_window: i.pickupWindow,
+    p_notes: i.notes || null,
+  };
+}
+
+export async function createListing(input: ListingInput): Promise<string> {
+  return unwrap(await db().rpc('create_listing', listingArgs(input)));
+}
+
+export async function updateListing(id: string, input: ListingInput): Promise<void> {
+  unwrap(await db().rpc('update_listing', { p_listing_id: id, ...listingArgs(input) }));
+}
+
+export async function archiveListing(id: string): Promise<void> {
+  unwrap(await db().rpc('archive_listing', { p_listing_id: id }));
+}
+
+export async function createShop(name: string, areaId: string): Promise<string> {
+  return unwrap(await db().rpc('create_shop', { p_name: name, p_area_id: areaId }));
+}
+
+export async function placeOrder(listingId: string, quantity: number, note: string): Promise<string> {
+  return unwrap(await db().rpc('place_order', { p_listing_id: listingId, p_quantity: quantity, p_note: note || null }));
+}
+
+export async function offerSwap(
+  listingId: string,
+  quantity: number,
+  offeredListingId: string,
+  offeredQuantity: number,
+  note: string,
+): Promise<string> {
+  return unwrap(
+    await db().rpc('offer_swap', {
+      p_listing_id: listingId,
+      p_quantity: quantity,
+      p_offered_listing_id: offeredListingId,
+      p_offered_quantity: offeredQuantity,
+      p_note: note || null,
+    }),
+  );
+}
+
+const dealSelect =
+  '*, buyer:shops!deals_buyer_shop_id_fkey(name), seller:shops!deals_seller_shop_id_fkey(name)';
+
+/** Row Level Security returns only deals where the signed-in user's shop is buyer or seller. */
+export async function getMyDeals(): Promise<Deal[]> {
+  return unwrap(await db().from('deals').select(dealSelect).order('created_at', { ascending: false }));
+}
+
+export type DealAction = 'accept_deal' | 'decline_deal' | 'cancel_deal' | 'mark_picked_up';
+
+export async function dealAction(action: DealAction, dealId: string): Promise<void> {
+  unwrap(await db().rpc(action, { p_deal_id: dealId }));
+}
+
+export async function getMyRequests(shopId: string): Promise<StockRequest[]> {
+  return unwrap(
+    await db().from('stock_requests').select('*').eq('shop_id', shopId).eq('status', 'open').order('needed_by'),
+  );
+}
+
+export async function getOtherOpenRequests(shopId: string): Promise<StockRequest[]> {
+  return unwrap(
+    await db().from('stock_requests').select('*').neq('shop_id', shopId).eq('status', 'open').order('needed_by').limit(50),
+  );
+}
+
+export interface RequestInput {
+  itemName: string;
+  category: string;
+  areaId: string;
+  quantity: number;
+  unit: string;
+  neededBy: string; // ISO
+}
+
+export async function createRequest(i: RequestInput): Promise<string> {
+  return unwrap(
+    await db().rpc('create_stock_request', {
+      p_item_name: i.itemName,
+      p_category: i.category,
+      p_area_id: i.areaId,
+      p_quantity: i.quantity,
+      p_unit: i.unit,
+      p_needed_by: i.neededBy,
+    }),
+  );
+}
+
+export async function closeRequest(id: string): Promise<void> {
+  unwrap(await db().rpc('close_stock_request', { p_request_id: id }));
+}
+
+export async function getMatches(requestId: string): Promise<Listing[]> {
+  return unwrap(await db().rpc('matching_listings', { p_request_id: requestId }));
+}

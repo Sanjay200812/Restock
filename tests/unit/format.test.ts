@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { formatRupees, nextStep, plural, priceError, quantityError, statusLabels } from '../../src/lib/format';
+
+const deal = (status: 'pending' | 'held' | 'picked_up' | 'cancelled', kind: 'order' | 'swap' = 'order') => ({
+  status,
+  kind,
+  buyer_shop_id: 'buyer',
+  seller_shop_id: 'seller',
+});
+
+describe('quantityError', () => {
+  it('accepts positive whole numbers within stock', () => {
+    expect(quantityError('8', 20)).toBeNull();
+    expect(quantityError(' 20 ', 20)).toBeNull();
+  });
+  it.each([
+    ['', 'Enter a quantity.'],
+    ['0', 'at least 1'],
+    ['-2', 'whole number'],
+    ['2.5', 'whole number'],
+    ['1e3', 'whole number'],
+    ['ten', 'whole number'],
+  ])('rejects %j', (raw, msg) => {
+    expect(quantityError(raw, 20)).toContain(msg);
+  });
+  it('rejects more than available', () => {
+    expect(quantityError('21', 20, 'pack')).toBe('Only 20 packs available.');
+  });
+});
+
+describe('priceError', () => {
+  it('accepts rupees with up to 2 decimals', () => {
+    expect(priceError('100')).toBeNull();
+    expect(priceError('99.50')).toBeNull();
+    expect(priceError('0')).toBeNull();
+  });
+  it('rejects bad prices', () => {
+    expect(priceError('-1')).not.toBeNull();
+    expect(priceError('1.234')).not.toBeNull();
+    expect(priceError('abc')).not.toBeNull();
+    expect(priceError('')).not.toBeNull();
+  });
+});
+
+describe('formatting', () => {
+  it('formats rupees', () => {
+    expect(formatRupees(800)).toBe('₹800');
+    expect(formatRupees('99.5')).toBe('₹99.50');
+  });
+  it('pluralises units', () => {
+    expect(plural(1, 'pack')).toBe('1 pack');
+    expect(plural(8, 'pack')).toBe('8 packs');
+    expect(plural(3, 'box')).toBe('3 boxes');
+    expect(plural(5, 'kg')).toBe('5 kg');
+  });
+  it('uses plain-language status names', () => {
+    expect(Object.values(statusLabels)).toEqual(['Waiting for Seller', 'Held for Pickup', 'Picked Up', 'Cancelled']);
+  });
+});
+
+describe('nextStep: who acts next', () => {
+  it('pending: seller must act', () => {
+    expect(nextStep(deal('pending'), 'seller').actor).toBe('you');
+    expect(nextStep(deal('pending'), 'buyer').actor).toBe('other');
+  });
+  it('held: buyer collects and pays, seller marks pickup', () => {
+    expect(nextStep(deal('held'), 'buyer').text).toMatch(/pay at pickup/);
+    expect(nextStep(deal('held', 'swap'), 'buyer').text).toMatch(/swap items/);
+    expect(nextStep(deal('held'), 'seller').text).toMatch(/mark it as picked up/);
+  });
+  it('finished deals need nobody', () => {
+    expect(nextStep(deal('picked_up'), 'seller').actor).toBe('nobody');
+    expect(nextStep(deal('cancelled'), 'buyer').actor).toBe('nobody');
+  });
+});
