@@ -18,6 +18,15 @@ export default defineConfig(({ mode }) => {
     throw new Error('The Supabase key given to the browser must be a publishable key (sb_publishable_...).');
   }
 
+  // Firebase web settings (public). Also accepted under the plain names Firebase's
+  // console shows (apiKey, authDomain, projectId, appId), as pasted into Vercel.
+  const firebase = {
+    apiKey: env.VITE_FIREBASE_API_KEY || env.apiKey || '',
+    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || env.authDomain || '',
+    projectId: env.VITE_FIREBASE_PROJECT_ID || env.projectId || '',
+    appId: env.VITE_FIREBASE_APP_ID || env.appId || '',
+  };
+
   return {
     plugins: [react(), {
       name: 'stockloop-local-api',
@@ -31,17 +40,21 @@ export default defineConfig(({ mode }) => {
         server.middlewares.use('/api/stock-assistant', (req, res) => { void handler(req, res); });
         // Local copy of the /api/firebase-session server function. The secret key stays in this
         // dev server process (like on Vercel); it is never put in the browser bundle.
-        const firebase = firebaseSession({
+        const firebaseApi = firebaseSession({
           url: supabaseUrl,
           secretKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
-          projectId: env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || '',
+          projectId: env.FIREBASE_PROJECT_ID || firebase.projectId,
         });
-        server.middlewares.use('/api/firebase-session', (req, res) => { void firebase(req, res); });
+        server.middlewares.use('/api/firebase-session', (req, res) => { void firebaseApi(req, res); });
       },
     }],
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(supabaseUrl),
       'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(publishableKey),
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(firebase.apiKey),
+      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(firebase.authDomain),
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(firebase.projectId),
+      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(firebase.appId),
     },
     server: { port: 5173, host: '127.0.0.1' },
     test: {

@@ -147,6 +147,6 @@ export function firebaseSession(config: Config, verify: Verify = firebaseVerifie
 const handler = firebaseSession({
   url: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
   secretKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
-  projectId: process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '',
+  projectId: process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || process.env.projectId || '',
 });
 export default handler;
