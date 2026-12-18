@@ -81,6 +81,7 @@ Open **SQL Editor** and paste and run each file in order:
 3. `20261218000300_restock_functions.sql`
 4. `20261218000400_restock_reference_data.sql` (the areas Narasaraopet, Guntur and Chilakaluripet, and the item categories)
 5. `20261218000500_restock_signup_details.sql` (profiles, shop pickup contacts, and `complete_signup`)
+6. `20261218000600_restock_email_and_mobile_required.sql` (every account has an email and a mobile number)
 
 ### 3. Load the demo data (optional, fictional)
 
@@ -128,9 +129,11 @@ This app doesn't need those privileged variables in Vercel at all. If the integr
 
 Keep **Settings → Deployment Protection → Vercel Authentication** on until you're ready to go public.
 
-### Sign-in options: Google, and email and password
+### Sign-in options: Google, email and password, mobile number
 
-StockLoop offers **Continue with Google** and **email and password** (with *Forgot password?*). Both go through Supabase Auth. You don't need the Firebase SDK. Supabase talks to Google for you; you only give it a Google OAuth client.
+StockLoop offers **Continue with Google**, **email and password** (with *Forgot password?*) and **mobile number with an SMS code**. All three go through Supabase Auth.
+
+**Every account has both an email and a mobile number.** What you signed in with is taken from Supabase Auth, where it is already verified. The sign-up form asks for the other one: Google and email accounts enter a mobile number, and mobile accounts enter an email address. `complete_signup` refuses to finish without both. The email typed by a mobile user isn't verified by a link. You don't need the Firebase SDK. Supabase talks to Google for you; you only give it a Google OAuth client.
 
 **1. Google Cloud Console** ([console.cloud.google.com](https://console.cloud.google.com)). A Firebase project is also a Google Cloud project, so you can use that one or a new one.
 
@@ -147,6 +150,9 @@ StockLoop offers **Continue with Google** and **email and password** (with *Forg
 - **Sign In / Providers → Google:** turn it on, paste the Client ID and Client secret, save.
 - **Sign In / Providers → Email:** keep it on. *Confirm email* on means new email accounts must click a link before they can sign in. Optionally set the minimum password length to 8 to match the app.
 - **Emails:** Supabase's built-in email sender is rate-limited and meant for testing. For real users, set up custom SMTP under **Authentication → Emails → SMTP Settings**.
+- **Sign In / Providers → Phone:** turn it on and pick an SMS provider (Twilio, Twilio Verify, MessageBird, Vonage or Textlocal). Paste that provider's keys here in Supabase, never in the app or Vercel. Every SMS costs money. In India, plain SMS to Indian numbers usually needs DLT registration, so **Twilio Verify** (which handles that for one-time codes) is usually the simplest. Until Phone is set up, the mobile option shows "Mobile number sign-in is not switched on yet".
+- **User Signups:** keep *Allow anonymous sign-ins* **off**.
+- **Attack Protection:** consider turning on CAPTCHA, and check **Rate Limits** for SMS, so nobody can run up your SMS bill.
 - **URL Configuration:** *Site URL* = `https://<your-app-domain>`. Under *Redirect URLs* add `https://<your-app-domain>/**`, `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. For Vercel preview links, also add `https://*-<your-vercel-team-slug>.vercel.app/**`.
 
 **3. Sign up in the app.** Tap **Sign up**, then **Continue with Google** or enter an email and password. On the first sign-in, StockLoop asks for:
@@ -215,7 +221,7 @@ They cover:
 
 ### Browser check (optional)
 
-`npm run check:browser` signs up one shop with Google and one with email and password (including a wrong-password check), fills in the sign-up form, then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
+`npm run check:browser` signs up one shop with Google, one with email and password (including a wrong-password check) and one with a mobile number and SMS code (including a wrong code, an unknown number and the required email), fills in the sign-up form, then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
 
 ---
 

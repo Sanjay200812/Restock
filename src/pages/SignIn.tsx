@@ -1,22 +1,27 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
-import { friendlyAuthError } from '../lib/format';
+import { formatMobile, friendlyAuthError, normalizeMobile } from '../lib/format';
 import { useSession } from '../lib/session';
 import { ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
 
 const MIN_PASSWORD = 8;
 
 /**
- * Sign in or sign up with Google, or with email and password. Either way, a new
- * account then fills in a short form about the person and their shop (SetupShop).
+ * Sign in or sign up with Google, email + password, or mobile number + SMS code.
+ * Every new account then fills in a short form about the person and their shop
+ * (SetupShop), which makes sure each account has both an email and a mobile number.
  */
 export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
   const { loading, session, shop } = useSession();
   const signup = mode === 'signup';
-  const [busy, setBusy] = useState<'google' | 'email' | 'reset' | null>(null);
+  const [busy, setBusy] = useState<'google' | 'email' | 'reset' | 'sms' | 'verify' | null>(null);
+  const [method, setMethod] = useState<'email' | 'mobile'>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   const [info, setInfo] = useState<string | null>(null);
   // Supabase puts an error in the address bar if a Google sign-in or an email link failed.
   const [error, setError] = useState<string | null>(() => {
@@ -43,6 +48,7 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
       if (error) throw error;
       // The browser is now on its way to Google.
     } catch (err) {
+      setInfo(null);
       setError(friendlyAuthError(err));
       setBusy(null);
     }
@@ -76,6 +82,48 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
         if (error) throw error;
       }
     } catch (err) {
+      setInfo(null);
+      setError(friendlyAuthError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendCode(e?: React.FormEvent) {
+    e?.preventDefault();
+    setError(null);
+    setInfo(null);
+    const phone = normalizeMobile(mobile);
+    if (!phone) return setError('Enter a 10-digit mobile number, like 98480 12345.');
+    setBusy('sms');
+    try {
+      // On the sign-in page, don't quietly create a new account for an unknown number.
+      const { error } = await db().auth.signInWithOtp({ phone, options: { shouldCreateUser: signup } });
+      if (error) throw error;
+      setCodeSentTo(phone);
+      setCode('');
+      setInfo(`We sent a code by SMS to ${formatMobile(phone)}.`);
+    } catch (err) {
+      setInfo(null);
+      setError(friendlyAuthError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function verifyCode(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!codeSentTo) return;
+    const token = code.replace(/\s/g, '');
+    if (!/^\d{4,10}$/.test(token)) return setError('Enter the code from the SMS.');
+    setBusy('verify');
+    try {
+      const { error } = await db().auth.verifyOtp({ phone: codeSentTo, token, type: 'sms' });
+      if (error) throw error;
+      // Signed in: this page now sends you on to Find Stock or to finish signing up.
+    } catch (err) {
+      setInfo(null);
       setError(friendlyAuthError(err));
     } finally {
       setBusy(null);
@@ -93,6 +141,7 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
       if (error) throw error;
       setInfo(`If an account uses ${addr}, we sent it a link to choose a new password.`);
     } catch (err) {
+      setInfo(null);
       setError(friendlyAuthError(err));
     } finally {
       setBusy(null);
@@ -107,8 +156,8 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
           <>
             <p>It takes two steps:</p>
             <ol className="steps-list">
-              <li>Continue with Google, or create a login with your email and a password.</li>
-              <li>Tell us your name, mobile number and your shop's details: name, type of business, area and pickup address.</li>
+              <li>Continue with Google, or sign up with your email and a password, or with your mobile number.</li>
+              <li>Tell us your name, mobile number, email and your shop's details: name, type of business, area and pickup address.</li>
             </ol>
           </>
         )}
@@ -121,35 +170,74 @@ export default function SignIn({ mode }: { mode: 'signin' | 'signup' }) {
         </button>
 
         <p className="divider" role="separator">
-          <span>or use your email</span>
+          <span>or use</span>
         </p>
 
-        <form className="auth-form" onSubmit={withEmail} noValidate>
-          <Field label="Email" htmlFor="auth-email">
-            <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </Field>
-          <Field label="Password" htmlFor="auth-password" hint={signup ? `At least ${MIN_PASSWORD} characters.` : undefined}>
-            <input
-              id="auth-password"
-              type="password"
-              autoComplete={signup ? 'new-password' : 'current-password'}
-              required
-              minLength={signup ? MIN_PASSWORD : undefined}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-          <div className="actions">
-            {!signup && (
-              <button type="button" className="link" onClick={() => void forgotPassword()} disabled={busy !== null}>
-                {busy === 'reset' ? 'Sending…' : 'Forgot password?'}
+        <div className="method-switch" role="group" aria-label="Sign-in method">
+          <button type="button" aria-pressed={method === 'email'} className={method === 'email' ? 'on' : ''} onClick={() => { setMethod('email'); setError(null); setInfo(null); }}>
+            Email
+          </button>
+          <button type="button" aria-pressed={method === 'mobile'} className={method === 'mobile' ? 'on' : ''} onClick={() => { setMethod('mobile'); setError(null); setInfo(null); }}>
+            Mobile number
+          </button>
+        </div>
+
+        {method === 'email' ? (
+          <form className="auth-form" onSubmit={withEmail} noValidate>
+            <Field label="Email" htmlFor="auth-email">
+              <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label="Password" htmlFor="auth-password" hint={signup ? `At least ${MIN_PASSWORD} characters.` : undefined}>
+              <input
+                id="auth-password"
+                type="password"
+                autoComplete={signup ? 'new-password' : 'current-password'}
+                required
+                minLength={signup ? MIN_PASSWORD : undefined}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
+            <div className="actions">
+              {!signup && (
+                <button type="button" className="link" onClick={() => void forgotPassword()} disabled={busy !== null}>
+                  {busy === 'reset' ? 'Sending…' : 'Forgot password?'}
+                </button>
+              )}
+              <button type="submit" className="btn btn-primary" disabled={busy !== null}>
+                {busy === 'email' ? 'Please wait…' : signup ? 'Sign up with email' : 'Sign in with email'}
               </button>
-            )}
-            <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-              {busy === 'email' ? 'Please wait…' : signup ? 'Sign up with email' : 'Sign in with email'}
-            </button>
-          </div>
-        </form>
+            </div>
+          </form>
+        ) : !codeSentTo ? (
+          <form className="auth-form" onSubmit={sendCode} noValidate>
+            <Field label="Mobile number" htmlFor="auth-mobile" hint="Indian mobile number. We'll send a one-time code by SMS.">
+              <input id="auth-mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={mobile} onChange={(e) => setMobile(e.target.value)} />
+            </Field>
+            <div className="actions">
+              <button type="submit" className="btn btn-primary" disabled={busy !== null}>
+                {busy === 'sms' ? 'Sending…' : 'Send code'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form className="auth-form" onSubmit={verifyCode} noValidate>
+            <Field label="Code from the SMS" htmlFor="auth-code">
+              <input id="auth-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} />
+            </Field>
+            <div className="actions">
+              <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); }} disabled={busy !== null}>
+                Change number
+              </button>
+              <button type="button" className="link" onClick={() => void sendCode()} disabled={busy !== null}>
+                Send a new code
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy !== null}>
+                {busy === 'verify' ? 'Checking…' : signup ? 'Verify and sign up' : 'Verify and sign in'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
       <p>
         {signup ? (

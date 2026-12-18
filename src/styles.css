@@ -204,3 +204,9 @@ input, select, textarea {
 .auth-form .actions { align-items: center; justify-content: space-between; margin-top: 0; }
 .divider { display: flex; align-items: center; gap: 0.75rem; color: var(--muted); font-size: 0.9rem; }
 .divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.method-switch { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.method-switch button { background: var(--surface); border: 0; padding: 0.55rem; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.method-switch button + button { border-left: 1px solid var(--line); }
+.method-switch button.on { background: var(--brand-soft); color: var(--brand-dark); }
+.method-switch button.on::before { content: '✓ '; }
+.method-switch button:focus-visible { outline: var(--focus); outline-offset: -3px; }

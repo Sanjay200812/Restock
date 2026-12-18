@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { completeSignup, getAreas } from '../lib/api';
-import { friendlyError, gstinError, normalizeMobile } from '../lib/format';
+import { formatMobile, friendlyError, gstinError, normalizeMobile } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import { BUSINESS_TYPES } from '../lib/types';
 import { ErrorNote, Field, Loading } from '../components/ui';
 
-type Errors = Partial<Record<'fullName' | 'phone' | 'shopName' | 'businessType' | 'areaId' | 'pickupAddress' | 'shopPhone' | 'gstin' | 'acceptTerms', string>>;
+type Errors = Partial<Record<'fullName' | 'phone' | 'email' | 'shopName' | 'businessType' | 'areaId' | 'pickupAddress' | 'shopPhone' | 'gstin' | 'acceptTerms', string>>;
 
 /** Step 2 of signing up: after Google, the person tells us about themselves and their shop. */
 export default function SetupShop() {
@@ -18,6 +18,7 @@ export default function SetupShop() {
 
   const [fullName, setFullName] = useState(meta.full_name || meta.name || '');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [shopName, setShopName] = useState('');
   const [businessType, setBusinessType] = useState('');
   const [areaId, setAreaId] = useState('');
@@ -33,10 +34,16 @@ export default function SetupShop() {
   if (!session) return <Navigate to="/signup" replace />;
   if (shop) return <Navigate to="/" replace />;
 
+  // Whatever the person signed in with is already verified, so it is shown, not asked for.
+  const authEmail = session.user.email || '';
+  const authPhone = session.user.phone ? normalizeMobile(session.user.phone) : null;
+  const signedInWith = authPhone && !authEmail ? `mobile number ${formatMobile(authPhone)}` : authEmail;
+
   function check(): Errors {
     const e: Errors = {};
     if (fullName.trim().length < 2) e.fullName = 'Enter your full name.';
-    if (!normalizeMobile(phone)) e.phone = 'Enter a 10-digit mobile number, like 98480 12345.';
+    if (!authPhone && !normalizeMobile(phone)) e.phone = 'Enter a 10-digit mobile number, like 98480 12345.';
+    if (!authEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) e.email = 'Enter your email address, like name@example.com.';
     if (shopName.trim().length < 2) e.shopName = 'Enter your shop name.';
     if (!businessType) e.businessType = 'Choose the type of business.';
     if (!areaId) e.areaId = 'Choose your area.';
@@ -63,7 +70,8 @@ export default function SetupShop() {
     try {
       await completeSignup({
         fullName: fullName.trim(),
-        phone,
+        phone: authPhone ?? phone,
+        email: authEmail || email.trim(),
         shopName: shopName.trim(),
         businessType,
         areaId,
@@ -88,7 +96,7 @@ export default function SetupShop() {
     <section className="narrow" aria-labelledby="setup-title">
       <h1 id="setup-title">Finish signing up</h1>
       <p className="lead">
-        Signed in with Google as <strong>{session.user.email}</strong>. Tell us about you and your shop. Your login belongs to one shop.
+        Signed in with <strong>{signedInWith}</strong>. Tell us about you and your shop. Your login belongs to one shop.
       </p>
       {areas.loading ? (
         <Loading />
@@ -99,9 +107,24 @@ export default function SetupShop() {
             <Field label="Full name" htmlFor="su-fullName" error={err('fullName')}>
               <input id="su-fullName" autoComplete="name" maxLength={80} value={fullName} onChange={(e) => setFullName(e.target.value)} {...described('fullName')} />
             </Field>
-            <Field label="Mobile number" htmlFor="su-phone" hint="Only shops you have an open deal with can see it." error={err('phone')}>
-              <input id="su-phone" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={phone} onChange={(e) => setPhone(e.target.value)} {...described('phone')} />
-            </Field>
+            {authPhone ? (
+              <Field label="Mobile number" htmlFor="su-phone" hint="Checked by SMS when you signed in.">
+                <input id="su-phone" type="tel" value={formatMobile(authPhone)} readOnly />
+              </Field>
+            ) : (
+              <Field label="Mobile number" htmlFor="su-phone" hint="Only shops you have an open deal with can see it." error={err('phone')}>
+                <input id="su-phone" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={phone} onChange={(e) => setPhone(e.target.value)} {...described('phone')} />
+              </Field>
+            )}
+            {authEmail ? (
+              <Field label="Email" htmlFor="su-email" hint="From your sign-in.">
+                <input id="su-email" type="email" value={authEmail} readOnly />
+              </Field>
+            ) : (
+              <Field label="Email" htmlFor="su-email" hint="For account messages. Not shown to other shops." error={err('email')}>
+                <input id="su-email" type="email" autoComplete="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} {...described('email')} />
+              </Field>
+            )}
           </fieldset>
 
           <fieldset>

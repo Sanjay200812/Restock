@@ -101,6 +101,7 @@ export async function archiveListing(id: string): Promise<void> {
 export interface SignupInput {
   fullName: string;
   phone: string;
+  email: string;
   shopName: string;
   businessType: string;
   areaId: string;
@@ -116,6 +117,7 @@ export async function completeSignup(i: SignupInput): Promise<string> {
     await db().rpc('complete_signup', {
       p_full_name: i.fullName,
       p_phone: i.phone,
+      p_email: i.email,
       p_shop_name: i.shopName,
       p_business_type: i.businessType,
       p_area_id: i.areaId,

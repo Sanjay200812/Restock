@@ -179,6 +179,56 @@ async function flow(browser, label, contextOptions, app) {
   await shot('0c-email-signed-in');
   await signOut(page);
 
+  // 0c. A third shop uses its mobile number and an SMS code.
+  const mobile = label === 'desktop' ? '9000012345' : '9000054321';
+  const smsCode = async () => {
+    const r = await fetch(`http://127.0.0.1:54331/__test/last-sms-code?phone=91${mobile}`);
+    return (await r.json()).code;
+  };
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Mobile number' }).click();
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByText('No account uses this mobile number yet').waitFor();
+  expect(true, 'mobile sign-in does not quietly create an account for an unknown number');
+  await page.getByRole('link', { name: 'Sign up' }).last().click();
+  await page.getByRole('button', { name: 'Mobile number' }).click();
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('Code from the SMS').waitFor();
+  await page.getByLabel('Code from the SMS').fill('000000');
+  await page.getByRole('button', { name: 'Verify and sign up' }).click();
+  await page.getByText('That code is wrong or has expired').waitFor();
+  expect(true, 'a wrong SMS code is refused');
+  await page.getByLabel('Code from the SMS').fill(await smsCode());
+  await shot('0d-sms-code');
+  await page.getByRole('button', { name: 'Verify and sign up' }).click();
+  await page.getByRole('heading', { name: 'Finish signing up' }).waitFor();
+  expect((await page.getByLabel('Mobile number').inputValue()).includes('90000'), 'after SMS sign-up, the verified mobile number is shown, not asked for');
+  await page.getByLabel('Full name').fill('Suresh Babu');
+  await page.getByLabel('Shop name').fill(`Suresh Kirana ${label}`);
+  await page.getByLabel('Type of business').selectOption({ label: 'Grocery or kirana store' });
+  await page.getByLabel('Area', { exact: true }).selectOption({ label: 'Narasaraopet' });
+  await page.getByLabel('Pickup address').fill('Door 7, Gandhi Bazaar, Narasaraopet');
+  await page.getByLabel(/I run or work at this shop/).check();
+  await page.getByRole('button', { name: 'Create my shop account' }).click();
+  expect(await page.getByText('Enter your email address').isVisible(), 'a mobile sign-up must also give an email address');
+  await page.getByLabel('Email').fill(`suresh-${label}@example.com`);
+  await shot('0e-mobile-details');
+  await page.getByRole('button', { name: 'Create my shop account' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Suresh Kirana ${label}`).waitFor();
+  expect(true, 'mobile sign-up creates the shop once the email is given');
+  await signOut(page);
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Mobile number' }).click();
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('Code from the SMS').fill(await smsCode());
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  await page.getByTestId('signed-in-shop').getByText(`Suresh Kirana ${label}`).waitFor();
+  expect(true, 'signing back in with mobile number and SMS code works');
+  await signOut(page);
+
   // 1. Buyer: Mothadaka Cafe signs in with Google
   await signIn(page, CAFE);
   expect((await page.getByTestId('signed-in-shop').innerText()).includes('Mothadaka Cafe'), 'header shows "Signed in as Mothadaka Cafe"');

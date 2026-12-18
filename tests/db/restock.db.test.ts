@@ -57,6 +57,7 @@ run('StockLoop database rules', () => {
     return {
       p_full_name: 'Lakshmi Devi',
       p_phone: '9848012345',
+      p_email: '',
       p_shop_name: 'Sattenapalli Stores',
       p_business_type: 'grocery',
       p_area_id: ids.guntur,
@@ -432,8 +433,9 @@ run('StockLoop database rules', () => {
           p_phone: '098480 12345', p_shop_phone: '', p_gstin: ' 37abcde1234f1z5 ',
         }));
         expect(await s.rpc('current_shop_id')).toBe(shopId);
-        const profile = (await s.query('select full_name, phone from public.profiles')).rows;
-        expect(profile).toEqual([{ full_name: 'Lakshmi Devi', phone: '+919848012345' }]);
+        const profile = (await s.query('select full_name, phone, email from public.profiles')).rows;
+        // The email comes from the signed-in account, not from the form.
+        expect(profile).toEqual([{ full_name: 'Lakshmi Devi', phone: '+919848012345', email: expect.stringMatching(/^new\d+@test\.local$/) }]);
         const contact = (await s.query('select pickup_address, phone, gstin from public.shop_contacts where shop_id = $1', [shopId])).rows[0];
         expect(contact).toEqual({ pickup_address: 'Door 12, Station Road, Sattenapalli', phone: '+919848012345', gstin: '37ABCDE1234F1Z5' });
         const shop = (await anon.query('select name, business_type from public.shops where id = $1', [shopId])).rows[0];
@@ -441,6 +443,35 @@ run('StockLoop database rules', () => {
         // Browser roles cannot write these tables directly.
         await expect(s.query(`update public.shop_contacts set phone = '+919999999999'`)).rejects.toThrow(/permission denied/);
         await expect(s.query(`update public.profiles set full_name = 'X'`)).rejects.toThrow(/permission denied/);
+      } finally {
+        await s.close();
+      }
+    });
+
+    it('mobile sign-in: the verified number is used and an email is required', async () => {
+      const id = 'c0000000-0000-4000-8000-0000000002a1';
+      await db.admin.query(`insert into auth.users (id, email, phone) values ($1, null, '919000012345') on conflict do nothing`, [id]);
+      const s = await Session.open(db.dbUrl, id);
+      try {
+        await expect(s.rpc('complete_signup', signup({ p_shop_name: 'Phone Shop', p_email: '' }))).rejects.toThrow(/email address/);
+        await expect(s.rpc('complete_signup', signup({ p_shop_name: 'Phone Shop', p_email: 'not-an-email' }))).rejects.toThrow(/email address/);
+        // A different number typed in the form is ignored: the SMS-verified one wins.
+        await s.rpc('complete_signup', signup({ p_shop_name: 'Phone Shop', p_email: ' Owner@Phone.Example ', p_phone: '9848000000', p_shop_phone: '' }));
+        const { rows } = await s.query('select phone, email from public.profiles');
+        expect(rows).toEqual([{ phone: '+919000012345', email: 'owner@phone.example' }]);
+        const contact = (await s.query('select phone from public.shop_contacts')).rows;
+        expect(contact).toEqual([{ phone: '+919000012345' }]);
+      } finally {
+        await s.close();
+      }
+    });
+
+    it('email or Google sign-in still requires a mobile number', async () => {
+      const id = 'c0000000-0000-4000-8000-0000000002a2';
+      await db.admin.query(`insert into auth.users (id, email) values ($1, 'mail-only@test.local') on conflict do nothing`, [id]);
+      const s = await Session.open(db.dbUrl, id);
+      try {
+        await expect(s.rpc('complete_signup', signup({ p_shop_name: 'Mail Shop', p_phone: '' }))).rejects.toThrow(/mobile number/);
       } finally {
         await s.close();
       }
