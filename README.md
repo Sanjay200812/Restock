@@ -14,10 +14,12 @@ Built with React, TypeScript, Vite and Supabase (PostgreSQL, Auth and Row Level 
 
 | Screen | What it does |
 | --- | --- |
-| **Find Stock** (start screen) | Choose an area, then a shop with listings there, then see only that shop's stock in that area. Search and filter by category. **Order for Pickup** asks for a quantity, then shows a review (total, seller, pickup window) before you place the order. **Offer Swap** offers some of your own listed stock instead of paying. |
+| **Find Stock** (start screen) | Area → stores → stock and wants. On the first visit the browser is asked for its location and the nearest area (Guntur, Narasaraopet, Chilakaluripet or Mothadaka) opens; the position is compared with the town centres in the browser and never sent anywhere. Area chips let you pick by hand, and the last choice is remembered. Each store card shows its type, a few items and how many it has in stock; the store page shows what it **wants** (open requests, signed-in shops only) and its stock, only for that area. Search and filter by category. **Order for Pickup** asks for a quantity, then shows a review (total, seller, pickup window) before you place the order. **Offer Swap** offers some of your own listed stock instead of paying. |
 | **List Extra Stock** | List an item (name, category, condition, area, quantity, unit, price, pickup window, notes). Edit or remove your own listings only. You can't cut stock below what is already held for pickup. |
 | **Ask for Stock** | Post a shortage (item, category, area, quantity, unit, needed-by). StockLoop shows listings from other shops with the same item name (ignoring case and extra spaces), category, unit and area, and enough available stock. Pickup windows are shown for you to read. StockLoop does **not** check them against your needed-by time. Posting a request does not place an order. |
 | **My Deals** | Four tabs: **Orders to Your Shop**, **Orders You Sent**, **Ready for Pickup** and **Past Deals**. Each deal shows its status (⏳ Waiting for Seller → 📦 Held for Pickup → ✔ Picked Up, or ✖ Cancelled) and who needs to act next. Completed sales (picked-up orders you sold) are shown apart from pending orders and swaps. |
+
+The top bar shows the StockLoop logo and name, the menu and which shop is signed in. On phones and tablets (below 1100 px wide) the menu moves into a side menu opened with the ☰ button; it also holds Create account, Sign in and Sign out. Layouts are checked at 360, 390, 768, 1024, 1100, 1280 and 1536 px wide. The sign-in and account pages (`/signin`, `/signup`, `/setup`, `/verify-mobile`, `/forgot-password`, `/reset-password`) show only the logo: no menu and no other options.
 
 The header always shows which shop is signed in. Each login belongs to exactly one shop, so there is no shop switcher.
 
@@ -83,6 +85,7 @@ Open **SQL Editor** and paste and run each file in order:
 5. `20261218000500_restock_signup_details.sql` (profiles, shop pickup contacts, and `complete_signup`)
 6. `20261218000600_restock_email_and_mobile_required.sql` (every account has an email and a mobile number)
 7. `20261218000700_restock_account_lookup.sql` (`account_status` for the sign-in screen; one account per email and per mobile number)
+8. `20261218000800_restock_areas_location_categories.sql` (map position for each area, the **Mothadaka** area, kirana categories such as *Rice, atta & dal* and *Oil & ghee*, and `shops.is_demo`)
 
 ### 3. Load the demo data (optional, fictional)
 
@@ -94,6 +97,8 @@ In the SQL Editor, run `supabase/seed.sql`. It adds three fictional shops (**Mot
 - Mothadaka Cafe, Narasaraopet: Paper straws, used for trying swaps
 
 The seed is test data only. These shops have no logins, so nobody can accept orders sent to them. Skip it for a real pilot.
+
+**Demo stores with logins (testing on the live project).** `supabase/demo/demo_stores.sql` adds 12 fictional stores, three in each area (mostly kirana stores, plus a bakery, a packaging supplier, a caterer and a tea stall), each with an owner account that signs in with email and password, 3 to 8 items with prices, and 1 or 2 "wants". Every name, address and phone number is made up (emails are `<area><n>@example.com`). The app shows them like any other store; only the database column `shops.is_demo` marks them, so they can be removed in one step. The shared password is not in git: it is replaced by a bcrypt hash when the script is run and kept in the git-ignored `store-accounts.local.md`. Demo accounts have no phone set in Auth, so no SMS goes to the made-up numbers. To remove them all (stores, stock, requests, deals and accounts), run `supabase/demo/remove_demo_stores.sql`.
 
 ### 4. Set the environment variables
 
@@ -205,7 +210,7 @@ The database tests run the real migrations and seed on a **throwaway local Postg
 TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm test
 ```
 
-Without `TEST_DATABASE_URL`, the 38 database tests are **skipped** and the run prints a warning.
+Without `TEST_DATABASE_URL`, the 39 database tests are **skipped** and the run prints a warning.
 
 They cover:
 
@@ -224,7 +229,7 @@ They cover:
 
 ### Browser check (optional)
 
-`npm run check:browser` creates an account with email and password (confirm email, then mobile verification by SMS), checks a wrong password, an unknown email and an unknown mobile number (both go to Create account), signs in by SMS code (including a wrong code), resets the password with the old password and with a mobile code, creates an account through Google (including a mobile number that is already taken), then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
+`npm run check:browser` checks the home page (logo and name in the top bar, the location picks the nearest area, areas can be chosen by hand, the sign-in page has no menu), creates an account with email and password (confirm email, then mobile verification by SMS), checks a wrong password, an unknown email and an unknown mobile number (both go to Create account), signs in by SMS code (including a wrong code), resets the password with the old password and with a mobile code, creates an account through Google (including a mobile number that is already taken), then runs the 60-second demo in Chromium at desktop (1280 px) and phone (iPhone 13) sizes. It uses the same throwaway local database plus a **local-only** stand-in for Supabase's Auth and REST endpoints (`scripts/e2e/local-supabase.mjs`). Its local test page plays Google's part, with a real PKCE code exchange. Each request runs as the caller's database role, so RLS and the real functions decide every action. It needs `TEST_DATABASE_URL` and Playwright with Chromium installed (`npm i -g playwright && npx playwright install chromium`).
 
 ---
 

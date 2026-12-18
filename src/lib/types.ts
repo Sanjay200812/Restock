@@ -6,6 +6,8 @@ export type CancelReason = 'declined' | 'cancelled_by_buyer' | 'cancelled_by_sel
 export interface Area {
   id: string;
   name: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface Category {
@@ -18,6 +20,7 @@ export interface Shop {
   id: string;
   name: string;
   area_id: string;
+  business_type?: string;
 }
 
 export interface ShopContact {

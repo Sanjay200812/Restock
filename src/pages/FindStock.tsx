@@ -1,105 +1,213 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getAreas, getCategories, getMyListings, getShop, getShopInventory, getShopsInArea, offerSwap, placeOrder } from '../lib/api';
-import { conditionLabels, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
+import { getAreas, getCategories, getMyListings, getShop, getShopInventory, getShopWants, getStoresInArea, offerSwap, placeOrder } from '../lib/api';
+import { conditionLabels, formatDateTime, formatRupees, friendlyError, plural, quantityError } from '../lib/format';
+import { detectPosition, nearestArea, rememberArea, rememberedArea } from '../lib/location';
+import { lookFor, storeLook } from '../lib/look';
 import { useSession } from '../lib/session';
-import type { Category, Listing, Shop } from '../lib/types';
+import type { Area, Category, Listing, Shop } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Field, Loading, Modal, SuccessNote } from '../components/ui';
 
+type Locating = { state: 'idle' | 'busy' } | { state: 'found'; area: Area; km: number } | { state: 'failed'; reason: string };
+
+/**
+ * Home: where are you? → stores in that area → a store's stock and what it wants.
+ * The area comes from the address bar, else the visitor's location (asked once,
+ * compared with town centres in the browser), else the last area chosen.
+ */
 export default function FindStock() {
   const [params, setParams] = useSearchParams();
   const areaId = params.get('area') ?? '';
   const shopId = params.get('shop') ?? '';
   const areas = useAsync(getAreas, []);
   const categories = useAsync(getCategories, []);
-
-  const setArea = (id: string) => setParams(id ? { area: id } : {});
-  const setShop = (id: string) => setParams(id ? { area: areaId, shop: id } : { area: areaId });
-  const areaName = areas.data?.find((a) => a.id === areaId)?.name;
+  const [locating, setLocating] = useState<Locating>({ state: 'idle' });
   const { loading, session } = useSession();
 
+  const setArea = (id: string) => {
+    if (id) rememberArea(id);
+    setParams(id ? { area: id } : {});
+  };
+  const setShop = (id: string) => setParams(id ? { area: areaId, shop: id } : { area: areaId });
+  const area = areas.data?.find((a) => a.id === areaId);
+
+  async function locate(list: Area[]) {
+    setLocating({ state: 'busy' });
+    try {
+      const here = await detectPosition();
+      const near = nearestArea(list, here);
+      if (!near) throw new Error('No areas have a map position yet.');
+      setLocating({ state: 'found', area: near.area, km: near.km });
+      setArea(near.area.id);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : 'Your location is not available right now.';
+      setLocating({ state: 'failed', reason });
+      // Fall back to the area chosen last time, if any.
+      const last = rememberedArea();
+      if (last && list.some((a) => a.id === last)) setParams({ area: last });
+    }
+  }
+
+  // First visit with no area chosen: try the visitor's location once.
+  useEffect(() => {
+    if (!areas.data || areaId || locating.state !== 'idle') return;
+    void locate(areas.data);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [areas.data]);
+
   return (
-    <section aria-labelledby="find-title">
-      <h1 id="find-title">Find Stock</h1>
-      <p className="lead">Choose your area, pick a nearby shop, and order exactly what you need. You pay the seller at pickup.</p>
-      {!loading && !session && (
-        <div className="get-started">
-          <p>
-            <strong>New here?</strong> Anyone can browse. To order, list your extra stock or offer swaps, sign up with Google and add
-            your shop's details. It takes about a minute.
-          </p>
-          <p className="actions">
-            <Link className="btn btn-primary" to="/signup">Get started</Link>
-            <Link className="btn btn-ghost" to="/signin">I already have an account</Link>
-          </p>
+    <section aria-labelledby="find-title" className="home">
+      <div className={`hero${shopId ? ' hero-mini' : areaId ? ' hero-compact' : ''}`}>
+        <GoodsBackdrop />
+        <div className="hero-copy" hidden={Boolean(shopId)}>
+          <p className="eyebrow">Kirana stores · bakeries · cafes · suppliers</p>
+          <h1 id="find-title">
+            Find Stock <span className="hero-accent">from shops near you</span>
+          </h1>
+          <p className="lead">Buy, sell or swap extra stock with stores in your area. Pick it up today and pay the seller at pickup.</p>
+          {!loading && !session && (
+            <p className="actions hero-actions">
+              <Link className="btn btn-primary" to="/signup">Get started</Link>
+              <Link className="btn btn-glass" to="/signin">I have an account</Link>
+            </p>
+          )}
         </div>
-      )}
 
-      <ol className="flow" aria-label="Steps">
-        <li className={areaId ? 'done' : 'current'}>1. Area{areaName ? `: ${areaName}` : ''}</li>
-        <li className={shopId ? 'done' : areaId ? 'current' : ''}>2. Shop</li>
-        <li className={shopId ? 'current' : ''}>3. Order for Pickup</li>
-      </ol>
-
-      <div className="card">
-        <Field label="Area" htmlFor="area-select" hint="We only show shops and stock in this area.">
+        <div className="where card-glass" aria-labelledby="where-title">
+          <h2 id="where-title" className="where-title">
+            <span aria-hidden="true">📍 </span>
+            {area ? <>Your area: <strong>{area.name}</strong></> : 'Where are you?'}
+          </h2>
+          <p className="where-status" role="status" data-testid="location-status">
+            {locating.state === 'busy' && 'Finding your location…'}
+            {locating.state === 'found' &&
+              `You're near ${locating.area.name}${locating.km >= 1 ? ` (about ${Math.round(locating.km)} km from the centre)` : ''}.`}
+            {locating.state === 'failed' && `${locating.reason} Choose your area below.`}
+            {locating.state === 'idle' && (areaId ? 'Showing the area you chose.' : 'Choose your area below.')}
+          </p>
           {areas.loading ? (
             <Loading label="Loading areas…" />
           ) : (
-            <select id="area-select" value={areaId} onChange={(e) => setArea(e.target.value)}>
-              <option value="">Choose an area…</option>
+            <div className="area-chips" role="group" aria-label="Choose an area" data-count={areas.data?.length ?? 0}>
               {areas.data?.map((a) => (
-                <option key={a.id} value={a.id}>
+                <button key={a.id} type="button" className={`chip${a.id === areaId ? ' on' : ''}`} aria-pressed={a.id === areaId} onClick={() => { setLocating({ state: 'idle' }); setArea(a.id); }}>
                   {a.name}
-                </option>
+                </button>
               ))}
-            </select>
+              <button type="button" className="chip chip-locate" onClick={() => areas.data && void locate(areas.data)} disabled={locating.state === 'busy'}>
+                <span aria-hidden="true">🎯 </span>
+                {locating.state === 'busy' ? 'Locating…' : 'Use my location'}
+              </button>
+            </div>
           )}
-        </Field>
-        <ErrorNote>{areas.error}</ErrorNote>
+          <ErrorNote>{areas.error}</ErrorNote>
+        </div>
       </div>
 
-      {areaId && !shopId && <ShopList areaId={areaId} areaName={areaName ?? ''} onPick={setShop} />}
+      <ol className="flow" aria-label="Steps">
+        <li className={areaId ? 'done' : 'current'}>1. Area{area ? `: ${area.name}` : ''}</li>
+        <li className={shopId ? 'done' : areaId ? 'current' : ''}>2. Store</li>
+        <li className={shopId ? 'current' : ''}>3. Stock &amp; wants</li>
+      </ol>
+
+      {areaId && !shopId && <StoreGrid areaId={areaId} areaName={area?.name ?? ''} onPick={setShop} />}
       {areaId && shopId && (
-        <Inventory
-          areaId={areaId}
-          areaName={areaName ?? ''}
-          shopId={shopId}
-          categories={categories.data ?? []}
-          onBack={() => setShop('')}
-        />
+        <Inventory areaId={areaId} areaName={area?.name ?? ''} shopId={shopId} categories={categories.data ?? []} onBack={() => setShop('')} />
       )}
+      {!areaId && !areas.loading && <HowItWorks />}
     </section>
   );
 }
 
-function ShopList({ areaId, areaName, onPick }: { areaId: string; areaName: string; onPick: (id: string) => void }) {
-  const shops = useAsync(() => getShopsInArea(areaId), [areaId]);
-  if (shops.loading) return <Loading label="Finding shops…" />;
-  if (shops.error) return <ErrorNote>{shops.error}</ErrorNote>;
-  if (!shops.data?.length)
+/** Floating goods drifting behind the hero. Decorative only. */
+function GoodsBackdrop() {
+  const goods = ['🌾', '🫙', '📦', '🌶️', '☕', '🍪', '🧼', '🥤', '🧂', '🛒', '🍚', '🥜'];
+  return (
+    <div className="goods-backdrop" aria-hidden="true">
+      {goods.map((g, i) => (
+        <span key={i} className="float-good" style={{ ['--i' as string]: i }}>
+          {g}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function HowItWorks() {
+  const steps = [
+    ['📍', 'Choose your area', 'We find stores near you, or pick a town yourself.'],
+    ['🏪', 'Open a store', 'See its extra stock, prices and what it is looking for.'],
+    ['🤝', 'Order or swap', 'The seller holds it for you. Pay at pickup.'],
+  ];
+  return (
+    <ul className="how">
+      {steps.map(([icon, title, text], i) => (
+        <li key={title} className="how-step reveal" style={{ ['--d' as string]: i }}>
+          <span className="how-icon" aria-hidden="true">{icon}</span>
+          <strong>{title}</strong>
+          <span className="muted">{text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StoreGrid({ areaId, areaName, onPick }: { areaId: string; areaName: string; onPick: (id: string) => void }) {
+  const { session } = useSession();
+  const stores = useAsync(() => getStoresInArea(areaId, Boolean(session)), [areaId, Boolean(session)]);
+  if (stores.loading) return <SkeletonGrid />;
+  if (stores.error) return <ErrorNote>{stores.error}</ErrorNote>;
+  if (!stores.data?.length)
     return (
-      <Empty title={`No shops have stock listed in ${areaName} yet.`}>
+      <Empty title={`No stores in ${areaName} yet.`}>
         <p>
-          Try another area, or <Link to="/ask">ask for stock</Link> so nearby shops know what you need.
+          Try another area, or <Link to="/signup">add your store</Link> and be the first here.
         </p>
       </Empty>
     );
   return (
     <div>
-      <h2>Shops with stock in {areaName}</h2>
-      <ul className="tile-list">
-        {shops.data.map(({ shop, itemCount }) => (
-          <li key={shop.id}>
-            <button type="button" className="tile" onClick={() => onPick(shop.id)}>
-              <span className="tile-title">{shop.name}</span>
-              <span className="tile-sub">{plural(itemCount, 'item')} listed here →</span>
-            </button>
-          </li>
-        ))}
+      <div className="section-head">
+        <h2>Stores in {areaName}</h2>
+        <span className="muted">{plural(stores.data.length, 'store')}</span>
+      </div>
+      <ul className="tile-list store-grid">
+        {stores.data.map(({ shop, itemCount, preview, wantCount }, i) => {
+          const look = storeLook(shop.business_type);
+          return (
+            <li key={shop.id} className="reveal" style={{ ['--d' as string]: i % 6 }}>
+              <button type="button" className="store-card" onClick={() => onPick(shop.id)}>
+                <span className="store-cover" style={{ background: `linear-gradient(135deg, ${look.from}, ${look.to})` }} aria-hidden="true">
+                  <span className="store-icon">{look.icon}</span>
+                </span>
+                <span className="store-body">
+                  <span className="tile-title">{shop.name}</span>
+                  <span className="store-meta">
+                    {look.label}
+                  </span>
+                  <span className="store-preview">{preview.length ? preview.join(' · ') : 'No stock listed yet'}</span>
+                  <span className="store-stats">
+                    <span className="stat stat-stock">{plural(itemCount, 'item')} in stock</span>
+                    {wantCount !== null && wantCount > 0 && <span className="stat stat-want">Wants {plural(wantCount, 'item')}</span>}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </div>
+  );
+}
+
+function SkeletonGrid() {
+  return (
+    <ul className="tile-list store-grid" aria-label="Loading stores">
+      {[0, 1, 2].map((i) => (
+        <li key={i} className="skeleton" />
+      ))}
+    </ul>
   );
 }
 
@@ -119,6 +227,7 @@ function Inventory({
   const { session, shop: myShop } = useSession();
   const items = useAsync(() => getShopInventory(shopId, areaId), [shopId, areaId]);
   const shopName = useAsync(() => getShop(shopId), [shopId]);
+  const wants = useAsync(() => (session ? getShopWants(shopId) : Promise.resolve(null)), [shopId, Boolean(session)]);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [ordering, setOrdering] = useState<Listing | null>(null);
@@ -135,28 +244,72 @@ function Inventory({
   const seller: Shop | null = shopName.data ?? null;
   const catLabel = (slug: string) => categories.find((c) => c.slug === slug)?.label ?? slug;
   const isOwnShop = myShop?.id === shopId;
+  const look = storeLook(seller?.business_type);
+  const usedCategories = categories.filter((c) => (items.data ?? []).some((l) => l.category === c.slug));
 
   return (
     <div>
-      <div className="row-between">
-        <h2>
-          {seller?.name ?? 'Shop'} <span className="muted">· {areaName}</span>
-        </h2>
-        <button type="button" className="btn btn-secondary" onClick={onBack}>
-          ← All shops in {areaName}
+      <div className="store-banner reveal" style={{ background: `linear-gradient(135deg, ${look.from}, ${look.to})` }}>
+        <span className="store-banner-icon" aria-hidden="true">{look.icon}</span>
+        <div>
+          <h2>
+            {seller?.name ?? 'Store'} <span className="banner-area">· {areaName}</span>
+          </h2>
+          <p className="banner-sub">
+            {look.label}
+          </p>
+        </div>
+        <button type="button" className="btn btn-glass" onClick={onBack}>
+          ← All stores in {areaName}
         </button>
       </div>
       <SuccessNote>{done}</SuccessNote>
-      {isOwnShop && <p className="note">This is your shop. Other shops see these items here.</p>}
+      {isOwnShop && <p className="note">This is your store. Other shops see these items here.</p>}
 
+      <section aria-labelledby="wants-title" className="wants reveal">
+        <h3 id="wants-title">
+          <span aria-hidden="true">🔎 </span>What {seller?.name ?? 'this store'} wants
+        </h3>
+        {!session ? (
+          <p className="muted">
+            <Link to="/signin">Sign in</Link> to see what this store is looking for.
+          </p>
+        ) : wants.loading ? (
+          <Loading />
+        ) : !wants.data?.length ? (
+          <p className="muted">Nothing right now.</p>
+        ) : (
+          <ul className="want-list">
+            {wants.data.map((w) => (
+              <li key={w.id} className="want" style={{ ['--tint' as string]: lookFor(w.category).tint }}>
+                <span className="want-icon" aria-hidden="true">{lookFor(w.category).icon}</span>
+                <span>
+                  <strong>{w.item_name}</strong>
+                  <span className="muted"> · {plural(w.quantity, w.unit)} · by {formatDateTime(w.needed_by)}</span>
+                </span>
+                {!isOwnShop && myShop && (
+                  <Link className="btn btn-small btn-secondary" to="/list">
+                    I have this
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="section-head">
+        <h3>In stock</h3>
+        <span className="muted">{items.data ? plural(items.data.length, 'item') : ''}</span>
+      </div>
       <div className="filters" role="search">
-        <Field label="Search this shop" htmlFor="search">
-          <input id="search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="e.g. boxes" />
+        <Field label="Search this store" htmlFor="search">
+          <input id="search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="e.g. rice, oil, boxes" />
         </Field>
         <Field label="Category" htmlFor="category">
           <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">All categories</option>
-            {categories.map((c) => (
+            {(usedCategories.length ? usedCategories : categories).map((c) => (
               <option key={c.slug} value={c.slug}>
                 {c.label}
               </option>
@@ -165,10 +318,10 @@ function Inventory({
         </Field>
       </div>
 
-      {items.loading && <Loading label="Loading stock…" />}
+      {items.loading && <SkeletonGrid />}
       <ErrorNote>{items.error}</ErrorNote>
       {!items.loading && !items.error && visible.length === 0 && (
-        <Empty title={items.data?.length ? 'No items match your search.' : `${seller?.name ?? 'This shop'} has no stock listed in ${areaName}.`}>
+        <Empty title={items.data?.length ? 'No items match your search.' : `${seller?.name ?? 'This store'} has no stock listed in ${areaName}.`}>
           {items.data?.length ? (
             <button type="button" className="btn btn-secondary" onClick={() => { setSearch(''); setCategory(''); }}>
               Clear search and filters
@@ -177,58 +330,57 @@ function Inventory({
         </Empty>
       )}
 
-      <ul className="item-list">
-        {visible.map((l) => (
-          <li key={l.id} className="card item" data-testid="listing">
-            <div className="item-main">
-              <h3>{l.name}</h3>
-              <p className="muted">
-                {catLabel(l.category)} · Condition: {conditionLabels[l.condition]}
-              </p>
-              <dl className="facts">
-                <div>
-                  <dt>Available</dt>
-                  <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : 'Out of stock'}</dd>
-                </div>
-                <div>
-                  <dt>Price</dt>
-                  <dd>
-                    {formatRupees(l.price_per_unit)} per {l.unit}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Pickup window</dt>
-                  <dd>{l.pickup_window}</dd>
-                </div>
-              </dl>
-              {l.notes && <p className="item-notes">{l.notes}</p>}
-            </div>
-            <div className="item-actions">
-              {isOwnShop ? (
-                <span className="muted">Your listing</span>
-              ) : l.quantity_available <= 0 ? (
-                <span className="muted">Out of stock</span>
-              ) : !session ? (
-                <Link className="btn btn-primary" to="/signin">
-                  Sign in to order
-                </Link>
-              ) : !myShop ? (
-                <Link className="btn btn-primary" to="/setup">
-                  Finish signing up to order
-                </Link>
-              ) : (
-                <>
-                  <button type="button" className="btn btn-primary" onClick={() => setOrdering(l)}>
-                    Order for Pickup
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => setSwapping(l)}>
-                    Offer Swap
-                  </button>
-                </>
-              )}
-            </div>
-          </li>
-        ))}
+      <ul className="item-list goods-grid">
+        {visible.map((l, i) => {
+          const g = lookFor(l.category);
+          return (
+            <li key={l.id} className="card item good-card reveal" data-testid="listing" style={{ ['--tint' as string]: g.tint, ['--d' as string]: i % 6 }}>
+              <span className="good-art" aria-hidden="true">{g.icon}</span>
+              <div className="item-main">
+                <p className="good-cat">{catLabel(l.category)} · {conditionLabels[l.condition]}</p>
+                <h3>{l.name}</h3>
+                <p className="good-price">
+                  {formatRupees(l.price_per_unit)} <span className="muted">per {l.unit}</span>
+                </p>
+                <dl className="facts">
+                  <div>
+                    <dt>Available</dt>
+                    <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : 'Out of stock'}</dd>
+                  </div>
+                  <div>
+                    <dt>Pickup window</dt>
+                    <dd>{l.pickup_window}</dd>
+                  </div>
+                </dl>
+                {l.notes && <p className="item-notes">{l.notes}</p>}
+              </div>
+              <div className="item-actions">
+                {isOwnShop ? (
+                  <span className="muted">Your listing</span>
+                ) : l.quantity_available <= 0 ? (
+                  <span className="muted">Out of stock</span>
+                ) : !session ? (
+                  <Link className="btn btn-primary" to="/signin">
+                    Sign in to order
+                  </Link>
+                ) : !myShop ? (
+                  <Link className="btn btn-primary" to="/setup">
+                    Create your account to order
+                  </Link>
+                ) : (
+                  <>
+                    <button type="button" className="btn btn-primary" onClick={() => setOrdering(l)}>
+                      Order for Pickup
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={() => setSwapping(l)}>
+                      Offer Swap
+                    </button>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       {ordering && (

@@ -7,7 +7,7 @@ function unwrap<T>(res: { data: T | null; error: { message: string } | null }): 
 }
 
 export async function getAreas(): Promise<Area[]> {
-  return unwrap(await db().from('areas').select('id, name').order('name'));
+  return unwrap(await db().from('areas').select('id, name, latitude, longitude').order('name'));
 }
 
 export async function getCategories(): Promise<Category[]> {
@@ -19,7 +19,48 @@ export async function getShops(): Promise<Shop[]> {
 }
 
 export async function getShop(id: string): Promise<Shop | null> {
-  return unwrap(await db().from('shops').select('id, name, area_id').eq('id', id).maybeSingle());
+  return unwrap(await db().from('shops').select('id, name, area_id, business_type').eq('id', id).maybeSingle());
+}
+
+export interface StoreSummary {
+  shop: Shop;
+  itemCount: number;
+  /** A few item names, for the store card. */
+  preview: string[];
+  /** Open "wanted" requests; null when signed out (only signed-in shops can see them). */
+  wantCount: number | null;
+}
+
+/** Every store in an area, with how much stock it has listed there and what it wants. */
+export async function getStoresInArea(areaId: string, signedIn: boolean): Promise<StoreSummary[]> {
+  const [shops, items, wants] = await Promise.all([
+    db().from('shops').select('id, name, area_id, business_type').eq('area_id', areaId).order('name'),
+    db().from('listings').select('shop_id, name').eq('area_id', areaId).eq('status', 'active').gt('quantity_available', 0).order('name'),
+    signedIn
+      ? db().from('stock_requests').select('shop_id').eq('area_id', areaId).eq('status', 'open')
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  const shopRows = unwrap(shops) as Shop[];
+  const itemRows = unwrap(items) as { shop_id: string; name: string }[];
+  const wantRows = (wants.data ?? null) as { shop_id: string }[] | null;
+  return shopRows
+    .map((shop) => {
+      const mine = itemRows.filter((i) => i.shop_id === shop.id);
+      return {
+        shop,
+        itemCount: mine.length,
+        preview: mine.slice(0, 3).map((i) => i.name),
+        wantCount: wantRows ? wantRows.filter((w) => w.shop_id === shop.id).length : null,
+      };
+    })
+    .sort((a, b) => b.itemCount - a.itemCount || a.shop.name.localeCompare(b.shop.name));
+}
+
+/** What a shop is looking for (open requests). Signed-in shops only, by Row Level Security. */
+export async function getShopWants(shopId: string): Promise<StockRequest[]> {
+  return unwrap(
+    await db().from('stock_requests').select('*').eq('shop_id', shopId).eq('status', 'open').order('needed_by'),
+  );
 }
 
 /** Shops that have at least one active listing with stock in this area. */

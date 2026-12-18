@@ -97,6 +97,19 @@ run('StockLoop database rules', () => {
       expect(rows.map((r) => r.name)).toEqual(['Takeaway boxes']); // not the Guntur paper cups
     });
 
+    it('gives every area a map position, includes Mothadaka, and marks no shop as demo by default', async () => {
+      const { rows } = await anon.query('select name, latitude, longitude from public.areas order by name');
+      expect(rows.map((r) => r.name)).toEqual(['Chilakaluripet', 'Guntur', 'Mothadaka', 'Narasaraopet']);
+      for (const r of rows) {
+        expect(r.latitude).toBeGreaterThan(15.5);
+        expect(r.longitude).toBeGreaterThan(79.5);
+      }
+      const cats = await anon.query('select slug from public.categories order by sort_order limit 3');
+      expect(cats.rows.map((r) => r.slug)).toEqual(['staples', 'oils', 'spices']);
+      const demo = await anon.query('select count(*)::int as n from public.shops where is_demo');
+      expect(demo.rows[0].n).toBe(0);
+    });
+
     it('lets signed-out visitors browse listings but not deals or requests', async () => {
       const { rows } = await anon.query('select count(*)::int as n from public.listings');
       expect(rows[0].n).toBe(4);

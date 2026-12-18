@@ -96,16 +96,29 @@ async function signIn(page, email) {
   await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Sign in to StockLoop' }).waitFor();
   await google(page, email);
-  await page.getByTestId('signed-in-shop').getByText('Signed in as').waitFor();
+  await page.getByTestId('signed-in-shop').locator('strong').waitFor();
+}
+
+/** On phones and tablets the menu and Sign out live in the side menu. */
+async function openSideMenuIfNeeded(page) {
+  const burger = page.getByRole('button', { name: 'Open menu' });
+  if (await burger.isVisible()) {
+    await burger.click();
+    await page.getByRole('dialog', { name: 'Menu' }).waitFor();
+    return true;
+  }
+  return false;
 }
 
 async function signOut(page) {
+  await openSideMenuIfNeeded(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).waitFor();
 }
 
 async function openMenu(page, name) {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+  if (await openSideMenuIfNeeded(page)) await page.getByRole('navigation', { name: 'Menu' }).getByRole('link', { name }).click();
+  else await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
 }
 
 async function flow(browser, label, contextOptions, app) {
@@ -118,8 +131,15 @@ async function flow(browser, label, contextOptions, app) {
   const shot = (name) => page.screenshot({ path: join(shots, `${label}-${name}.png`), fullPage: true });
 
   await page.goto(app);
-  await page.getByRole('heading', { name: 'Find Stock' }).waitFor();
-  expect(true, 'Find Stock is the start screen');
+  await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
+  expect(await page.getByRole('banner').getByText('StockLoop').isVisible(), 'home shows the StockLoop name and logo in the top bar');
+  // The browser reports a position near Guntur, so the home page opens on Guntur's stores.
+  await page.getByTestId('location-status').getByText(/near Guntur/).waitFor();
+  await page.getByRole('heading', { name: 'Stores in Guntur' }).waitFor();
+  expect(await page.getByRole('button', { name: 'Guntur', exact: true }).getAttribute('aria-pressed') === 'true', 'location picks the nearest area (Guntur) first');
+  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
+  await page.getByRole('heading', { name: 'Stores in Narasaraopet' }).waitFor();
+  expect(true, 'the area can also be chosen by hand');
 
   const n = label === 'desktop' ? '1' : '2';
   const smsCode = async (digits) => {
@@ -139,9 +159,24 @@ async function flow(browser, label, contextOptions, app) {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   };
   const toSignIn = async () => {
-    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+    // Account pages have no menu, so use their own "Go to Sign in" link or the logo.
+    const headerLink = page.getByRole('banner').getByRole('link', { name: 'Sign in' });
+    const goLink = page.getByRole('link', { name: 'Go to Sign in' });
+    if (await goLink.count()) await goLink.click();
+    else {
+      if (!(await headerLink.count())) await page.getByRole('link', { name: 'StockLoop home' }).click();
+      await headerLink.click();
+    }
     await page.getByRole('heading', { name: 'Sign in to StockLoop' }).waitFor();
   };
+
+  await toSignIn();
+  expect(
+    (await page.getByRole('navigation').count()) === 0 && (await page.getByRole('button', { name: 'Open menu' }).count()) === 0 && (await page.getByRole('link', { name: 'Find Stock' }).count()) === 0,
+    'the sign-in page shows only sign-in options (no menu)',
+  );
+  await page.getByRole('link', { name: 'StockLoop home' }).click();
+  await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
 
   // 0. Create account with email + password: one form with every required detail.
   const emailUser = `ravi-${label}@example.com`;
@@ -295,8 +330,8 @@ async function flow(browser, label, contextOptions, app) {
   await signIn(page, CAFE);
   expect((await page.getByTestId('signed-in-shop').innerText()).includes('Mothadaka Cafe'), 'header shows "Signed in as Mothadaka Cafe"');
 
-  await page.getByLabel('Area').selectOption({ label: 'Narasaraopet' });
-  await page.getByRole('heading', { name: /Shops with stock in Narasaraopet/ }).waitFor();
+  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
+  await page.getByRole('heading', { name: 'Stores in Narasaraopet' }).waitFor();
   const shopsText = await page.locator('.tile-list').innerText();
   expect(shopsText.includes('Palnadu Packaging') && !shopsText.includes('Brodipet'), 'Narasaraopet lists Palnadu Packaging but not the Guntur-only shop');
   await shot('1-shops');
@@ -306,6 +341,7 @@ async function flow(browser, label, contextOptions, app) {
   const items = await page.getByTestId('listing').allInnerTexts();
   expect(items.length === 1 && items[0].includes('Takeaway boxes') && !items.join().includes('Paper cups'), "shop inventory shows only that shop's Narasaraopet stock (no Guntur paper cups)");
   expect(items[0].includes('20 packs') && items[0].includes('₹100 per pack'), 'listing shows 20 packs at ₹100 per pack');
+  expect(await page.getByRole('heading', { name: /What Palnadu Packaging wants/ }).isVisible(), 'the store page shows what the store wants');
   await shot('2-inventory');
 
   await page.getByRole('button', { name: 'Order for Pickup' }).click();
@@ -341,7 +377,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByText(/Accepted\. 8 packs of Takeaway boxes is now held/).waitFor();
 
   await openMenu(page, 'Find Stock');
-  await page.getByLabel('Area').selectOption({ label: 'Narasaraopet' });
+  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
   await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
   await page.getByTestId('available').first().waitFor();
   expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'only 12 packs remain available after accepting');
@@ -360,7 +396,7 @@ async function flow(browser, label, contextOptions, app) {
   await shot('7-completed');
 
   await openMenu(page, 'Find Stock');
-  await page.getByLabel('Area').selectOption({ label: 'Narasaraopet' });
+  await page.getByRole('button', { name: 'Narasaraopet', exact: true }).click();
   await page.getByRole('button', { name: /Palnadu Packaging/ }).click();
   await page.getByTestId('available').first().waitFor();
   expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'still 12 packs after pickup (not subtracted twice)');
@@ -374,6 +410,7 @@ async function flow(browser, label, contextOptions, app) {
   await ctx.close();
 }
 
+const nearGuntur = { geolocation: { latitude: 16.31, longitude: 80.44 }, permissions: ['geolocation'] };
 const db = await setupDb();
 const jwtSecret = randomBytes(32).toString('hex');
 const procs = [];
@@ -391,10 +428,10 @@ try {
   const browser = await chromium.launch();
   try {
     await resetDemo(db);
-    await flow(browser, 'desktop', { viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 }, 'http://127.0.0.1:5179/');
+    await flow(browser, 'desktop', { viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, ...nearGuntur }, 'http://127.0.0.1:5179/');
     await resetDemo(db);
     const { defaultBrowserType: _ignored, ...phone } = devices['iPhone 13'];
-    await flow(browser, 'phone', phone, 'http://127.0.0.1:5179/');
+    await flow(browser, 'phone', { ...phone, ...nearGuntur }, 'http://127.0.0.1:5179/');
   } finally {
     await browser.close();
   }
