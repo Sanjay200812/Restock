@@ -162,6 +162,31 @@ async function flow(browser, label, contextOptions, app) {
   page.on('dialog', (d) => d.accept());
   const shot = (name) => page.screenshot({ path: join(shots, `${label}-${name}.png`), fullPage: true });
 
+  // Voice search: a stand-in for the browser's speech engine, driven by the test
+  // (automated browsers cannot use a microphone). Everything after it is the real app.
+  await page.addInitScript(() => {
+    const speech = { instances: [], started: [], current: null, deny: false };
+    class FakeRecognition {
+      constructor() { speech.instances.push(this); this.aborted = false; }
+      start() {
+        speech.started.push(this.lang);
+        speech.current = this;
+        if (speech.deny) setTimeout(() => { this.onerror?.({ error: 'not-allowed' }); this.onend?.(); }, 30);
+      }
+      stop() { setTimeout(() => this.onend?.(), 30); }
+      abort() { this.aborted = true; }
+    }
+    speech.emit = (pieces, who = speech.current) => {
+      const results = pieces.map(([text, final]) => Object.assign([{ transcript: text }], { isFinal: final }));
+      who?.onresult?.({ results });
+    };
+    speech.end = (who = speech.current) => who?.onend?.();
+    window.__speech = speech;
+    window.SpeechRecognition = FakeRecognition;
+  });
+  let aiCalls = 0;
+  page.on('request', (r) => r.url().includes('/api/stock-assistant') && r.method() === 'POST' && aiCalls++);
+
   // Count location requests: the site must not ask until "Use my current location" is pressed.
   await page.addInitScript(() => {
     window.__locationAsks = 0;
@@ -323,7 +348,7 @@ async function flow(browser, label, contextOptions, app) {
     });
   };
   await askAi('I need 8 packs of takeaway boxes');
-  await aiBox.getByRole('heading', { name: 'Exact matches' }).waitFor();
+  await aiBox.getByRole('heading', { name: 'Matches', exact: true }).waitFor();
   const exactText = await aiBox.locator('section[aria-labelledby="ai-exact"]').innerText();
   expect(exactText.includes('Takeaway boxes') && exactText.includes('Palnadu Packaging') && exactText.includes('₹100 per pack') && exactText.includes('20 packs available') && exactText.includes('Mon–Sat, 10am–6pm'),
     'exact match card shows item, shop, price per unit, quantity available and pickup time');
@@ -336,7 +361,7 @@ async function flow(browser, label, contextOptions, app) {
   await aiBox.getByTestId('ai-no-exact').waitFor();
   expect((await aiBox.getByTestId('ai-asked').innerText()).includes('8 packs'), 'a suggestion reruns the search with the same quantity and unit');
   await askAi('naaku 8 packs takeaway boxes kavali');
-  await aiBox.getByRole('heading', { name: 'Exact matches' }).waitFor();
+  await aiBox.getByRole('heading', { name: 'Matches', exact: true }).waitFor();
   expect(true, 'a mixed Telugu-English question finds the same takeaway boxes');
   await askAi('5 rolls of aluminium foil');
   await aiBox.getByTestId('ai-none').waitFor();
@@ -346,8 +371,160 @@ async function flow(browser, label, contextOptions, app) {
   expect(await aiBox.getByRole('button', { name: 'Try another area' }).isVisible(), 'Try another area is offered');
   await shot('0-ai-none');
   await askAi('I need 8 packs of takeaway boxes');
-  await aiBox.getByRole('heading', { name: 'Exact matches' }).waitFor();
+  await aiBox.getByRole('heading', { name: 'Matches', exact: true }).waitFor();
   await shot('0-ai-panel');
+
+  // ---- Voice search (stand-in speech engine; see the note at the top of flow)
+  const speak = (pieces) => page.evaluate((p) => window.__speech.emit(p), pieces);
+  const youSaid = () => aiBox.getByTestId('ai-you');
+  const voiceBtn = aiBox.getByTestId('voice-btn');
+  expect(await voiceBtn.isVisible() && (await voiceBtn.innerText()).includes('Speak to search') && (await voiceBtn.boundingBox()).height >= 48,
+    'a large "Speak to search" button sits beside the text box');
+  expect((await aiBox.getByTestId('voice-example').innerText()).includes('8 packs of takeaway boxes'), 'one example is shown in the chosen language');
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-consent').waitFor();
+  expect((await page.evaluate(() => window.__speech.started.length)) === 0, 'before the first use it explains that the browser may process audio online, and does not listen yet');
+  await aiBox.getByRole('button', { name: 'Start speaking' }).click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  expect((await page.evaluate(() => window.__speech.started)).join() === 'en-IN', 'listening starts after the tap, in English (India)');
+  let calls0 = aiCalls;
+  await speak([['I need 8', false]]);
+  await aiBox.getByTestId('voice-live').getByText('I need 8').waitFor();
+  expect(true, 'while listening, the words heard so far are shown');
+  await shot('0v-listening');
+  // A natural pause after the quantity: the item comes 2 seconds later and is still joined.
+  await speak([['I need 8 packs of', true]]);
+  await page.waitForTimeout(2000);
+  expect(await aiBox.getByTestId('voice-listening').isVisible(), 'a short pause after "8 packs of" does not end listening');
+  await speak([['I need 8 packs of', true], ['takeaway boxes', true]]);
+  await aiBox.getByTestId('voice-heard').waitFor();
+  expect((await aiBox.getByTestId('voice-heard-text').innerText()).includes('I need 8 packs of takeaway boxes'), 'it shows "I heard: …" with the final words');
+  await shot('0v-heard');
+  await youSaid().waitFor({ timeout: 6000 });
+  await aiBox.getByRole('heading', { name: 'Matches', exact: true }).waitFor();
+  expect((await youSaid().innerText()).trim() === 'I need 8 packs of takeaway boxes' && (await aiBox.getByTestId('ai-asked').innerText()).includes('takeaway boxes') && (await aiBox.getByTestId('ai-asked').innerText()).includes('8 packs'),
+    'with no Enter or extra tap, the exact words are sent and found (item, 8, packs kept)');
+  expect(aiCalls === calls0, `a clear spoken request makes no AI call (${aiCalls - calls0})`);
+  // Repeated events from the finished session send nothing more.
+  await page.evaluate(() => { const s = window.__speech; s.emit([['I need 8 packs of takeaway boxes', true]], s.instances[s.instances.length - 1]); s.end(s.instances[s.instances.length - 1]); });
+  await page.waitForTimeout(3200);
+  expect((await youSaid().count()) === 1 && aiCalls === calls0, 'one voice session gives one message and one search (late repeated events are ignored)');
+  await shot('0v-results');
+
+  // Telugu and Hindi, with English product names inside.
+  for (const [btn, code, said] of [
+    ['తెలుగు', 'te-IN', 'నాకు ఎనిమిది ప్యాకెట్ల టేక్‌అవే బాక్సులు కావాలి'],
+    ['हिंदी', 'hi-IN', 'मुझे टेकअवे बॉक्स के आठ पैक चाहिए।'],
+  ]) {
+    await aiBox.getByRole('group', { name: 'Language to speak' }).getByRole('button', { name: btn }).click();
+    await voiceBtn.click();
+    await aiBox.getByTestId('voice-listening').waitFor();
+    calls0 = aiCalls;
+    await speak([[said, true]]);
+    await aiBox.getByTestId('voice-heard').waitFor();
+    await youSaid().getByText(said).waitFor({ timeout: 6000 });
+    await aiBox.getByRole('heading', { name: 'Matches', exact: true }).waitFor();
+    const asked = await aiBox.getByTestId('ai-asked').innerText();
+    expect((await page.evaluate(() => window.__speech.started.at(-1))) === code && asked.includes('8 packs') && /takeaway box/.test(asked) && aiCalls === calls0,
+      `${code}: "${said}" finds takeaway boxes, 8 packs, with no AI call`);
+    if (code === 'te-IN') await shot('0v-telugu');
+  }
+  await aiBox.getByRole('group', { name: 'Language to speak' }).getByRole('button', { name: 'English' }).click();
+
+  // Edit stops the auto-send and puts the words in the text box.
+  const before = await youSaid().innerText();
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await speak([['5 kg sugar', true]]);
+  await aiBox.getByTestId('voice-heard').waitFor();
+  await aiBox.getByRole('button', { name: 'Edit' }).click();
+  await page.waitForTimeout(3000);
+  expect((await aiBox.getByLabel('What do you need?').inputValue()) === '5 kg sugar' && (await youSaid().innerText()) === before, 'Edit cancels the auto-send and puts the words in the text box');
+
+  // Words that do not sound like a request (often background noise) wait for a tap.
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await speak([['countries', true]]);
+  await aiBox.getByTestId('voice-heard').waitFor();
+  await page.waitForTimeout(3200);
+  expect((await youSaid().innerText()) === before && await aiBox.getByRole('button', { name: 'Search this' }).isVisible() && await aiBox.getByRole('button', { name: 'Speak again' }).isVisible(),
+    'words that are not a stock request (like noise) are shown, not sent, with Search this and Speak again');
+  await aiBox.getByTestId('voice-heard').getByRole('button', { name: 'Cancel' }).click();
+
+  // Cancel while listening, and silence.
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await aiBox.getByRole('button', { name: 'Cancel' }).click();
+  expect((await aiBox.getByTestId('voice-listening').count()) === 0, 'Cancel stops listening');
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await page.evaluate(() => window.__speech.end());
+  await aiBox.getByTestId('voice-problem').getByText('I did not hear anything.').waitFor();
+  expect(await aiBox.getByRole('button', { name: 'Try again' }).isVisible() && (await youSaid().innerText()) === before, 'silence sends nothing and offers Try again');
+  // Two quick taps start one session only.
+  const startedBefore = await page.evaluate(() => window.__speech.started.length);
+  await aiBox.getByRole('button', { name: 'Try again' }).click();
+  await voiceBtn.click({ trial: false }).catch(() => {});
+  await page.waitForTimeout(200);
+  expect((await page.evaluate(() => window.__speech.started.length)) - startedBefore === 1, 'a quick second tap does not start a second session');
+  await aiBox.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+
+  // Low stock: 30 asked, 20 listed.
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await speak([['I need 30 packs of takeaway boxes', true]]);
+  await aiBox.getByRole('heading', { name: 'Not enough for your order' }).waitFor({ timeout: 8000 });
+  expect((await aiBox.locator('section[aria-labelledby="ai-partly"]').innerText()).includes('20 of 30 packs available') && (await aiBox.locator('section[aria-labelledby="ai-exact"]').count()) === 0,
+    'low stock shows "20 of 30 packs available", not a full match');
+
+  // Another supported area named out loud.
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await speak([['10 packs of paper cups in Guntur', true]]);
+  await youSaid().getByText('10 packs of paper cups in Guntur').waitFor({ timeout: 8000 });
+  await aiBox.getByTestId('ai-other-area').waitFor({ timeout: 8000 });
+  expect((await aiBox.getByTestId('ai-other-area').innerText()).includes('Guntur') && (await aiBox.innerText()).includes('Paper cups'), 'naming another area searches there and says so');
+
+  // Unclear wording: one AI request at most.
+  calls0 = aiCalls;
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await speak([['5 packs of masala vada mix', true]]);
+  await youSaid().getByText('5 packs of masala vada mix').waitFor({ timeout: 8000 });
+  await aiBox.getByTestId('ai-asked').getByText('5 packs').waitFor({ timeout: 10000 });
+  await page.waitForTimeout(500);
+  expect(aiCalls - calls0 === 1, `an unclear request asks the AI once (${aiCalls - calls0})`);
+
+  // Closing the panel cancels a pending auto-send.
+  await voiceBtn.click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await speak([['2 kg sugar', true]]);
+  await aiBox.getByTestId('voice-heard').waitFor();
+  let listingReads = 0;
+  const countReads = (r) => r.url().includes('/rest/v1/listings') && listingReads++;
+  page.on('request', countReads);
+  await aiBox.getByRole('button', { name: 'Close' }).click();
+  await page.waitForTimeout(3200);
+  page.off('request', countReads);
+  expect(listingReads === 0, 'closing the panel cancels the pending search');
+
+  // Leaving the tab cancels listening; a blocked microphone keeps typing and tap-to-search working.
+  await page.getByRole('main').getByRole('button', { name: 'Ask AI' }).click();
+  await aiBox.getByTestId('voice-btn').click();
+  await aiBox.getByTestId('voice-listening').waitFor();
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForTimeout(200);
+  expect((await aiBox.getByTestId('voice-listening').count()) === 0, 'hiding the tab cancels listening');
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); window.__speech.deny = true; });
+  await aiBox.getByTestId('voice-btn').click();
+  await aiBox.getByTestId('voice-problem').getByText(/microphone is blocked/).waitFor();
+  await aiBox.getByRole('group', { name: 'Popular items' }).getByRole('button', { name: 'paper cups' }).waitFor();
+  await shot('0v-blocked');
+  await page.evaluate(() => { window.__speech.deny = false; });
+  await aiBox.getByLabel('What do you need?').fill('I need 8 packs of takeaway boxes');
+  await aiBox.getByLabel('What do you need?').press('Enter');
+  await aiBox.getByRole('heading', { name: 'Matches', exact: true }).waitFor();
+  expect(true, 'with the microphone blocked, a short note shows popular items and typed search still works');
   await aiBox.getByRole('button', { name: 'Close' }).click();
 
   const n = label === 'desktop' ? '1' : '2';

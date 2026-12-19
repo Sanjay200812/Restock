@@ -65,7 +65,10 @@ export default function FindStock() {
     ...(cat ? { c: cat } : {}),
     ...over,
   });
-  const openShop = (id: string, q?: string) => setParams(listParams({ shop: id, ...(q ? { q } : {}) }));
+  const openShop = (id: string, q?: string, inArea?: string) =>
+    inArea && inArea !== areaId
+      ? (rememberArea(inArea), setParams({ area: inArea, shop: id, ...(q ? { q } : {}) }))
+      : setParams(listParams({ shop: id, ...(q ? { q } : {}) }));
 
   async function locate(list: Area[], fallback: boolean) {
     setLocating({ state: 'busy' });
@@ -137,6 +140,8 @@ export default function FindStock() {
           failed={locating.state === 'failed' ? locating.reason : null}
           onLocate={() => areas.data && void locate(areas.data, false)}
           onChoose={() => setPicking(true)}
+          areas={areas.data ?? []}
+          onOpen={openShop}
         />
       )}
       {areaId && !shopId && (
@@ -157,6 +162,7 @@ export default function FindStock() {
           categories={categories.data ?? []}
           onOpen={openShop}
           onOtherArea={() => setPicking(true)}
+          areas={areas.data ?? []}
         />
       )}
       {areaId && shopId && (
@@ -215,7 +221,14 @@ export default function FindStock() {
   );
 }
 
-function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: string | null; onLocate: () => void; onChoose: () => void }) {
+function Welcome({ busy, failed, onLocate, onChoose, areas, onOpen }: {
+  busy: boolean;
+  failed: string | null;
+  onLocate: () => void;
+  onChoose: () => void;
+  areas: Area[];
+  onOpen: (shopId: string, q?: string, inArea?: string) => void;
+}) {
   return (
     <div className="welcome rise">
       <div className="welcome-actions">
@@ -226,6 +239,7 @@ function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: 
         <button type="button" className="btn btn-ghost btn-lg" onClick={onChoose}>
           <SearchIcon size={18} />
           {t('Search for your area')}</button>
+        <StockAssistant areaId={null} areaName="" areas={areas} onOpen={onOpen} onOtherArea={onChoose} />
       </div>
       {failed && <p className="welcome-note">{failed}{' '}{t('Search for your area instead.')}</p>}
       <ol className="how">
@@ -339,6 +353,7 @@ function AreaHome({
   categories,
   onOpen,
   onOtherArea,
+  areas,
   onSearch,
   category,
   onCategory,
@@ -350,8 +365,9 @@ function AreaHome({
   category: string;
   onCategory: (slug: string) => void;
   categories: Category[];
-  onOpen: (shopId: string, q?: string) => void;
+  onOpen: (shopId: string, q?: string, inArea?: string) => void;
   onOtherArea: () => void;
+  areas: Area[];
 }) {
   const { session } = useSession();
   const stores = useAsync(() => getStoresInArea(areaId, Boolean(session)), [areaId, Boolean(session)]);
@@ -387,7 +403,7 @@ function AreaHome({
             placeholder={t('Search rice, oil, soap…')}
           />
         </label>
-        <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} onOtherArea={onOtherArea} />
+        <StockAssistant areaId={areaId} areaName={areaName} areas={areas} onOpen={onOpen} onOtherArea={onOtherArea} />
       </div>
       {used.length > 0 && (
         <div className="cat-row" role="group" aria-label={t('Categories')}>
