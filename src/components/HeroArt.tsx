@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 /**
  * The home page's top section picture:
- *  - a dotted 3D map of India that tilts toward the mouse, with Guntur (where
+ *  - a dotted 3D map of India that stays still, with Guntur (where
  *    StockLoop's shops are) linked to big cities by arcs with parcels moving along;
  *  - around it, a field of short dashes that turn to point at the mouse and
  *    light up in a soft ring around it (on phones the ring drifts by itself).
@@ -74,17 +74,23 @@ export function HeroArt() {
     if (!ctx) return;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    let w = 0, h = 0, cx = 0, cy = 0, S = 0, wide = true;
-    let dashes: { x: number; y: number; k: number }[] = [];
-    let mapMask: P[] = [];
-    let tiltX = 0, tiltY = 0, wantX = 0, wantY = 0, t = 0;
+    // The map and the faint dots never change, so they are drawn once into this
+    // layer; each frame only copies it and draws what moves.
+    const still = document.createElement('canvas');
+    const sctx = still.getContext('2d')!;
+
+    let w = 0, h = 0, cx = 0, cy = 0, S = 0, wide = true, dpr = 1;
+    let dashes: { x: number; y: number }[] = [];
+    let arcs: P[][] = [];
+    let pin: P = { x: 0, y: 0 };
+    let t = 0;
     const ring = { x: -999, y: -999 };
     let mouse: P | null = null;
     let frame = 0, visible = true, last = 0;
 
-    // 3D: tilt the flat map back a little, then toward the mouse, with perspective.
+    // Fixed 3D view of the flat map: tilted back a little, with perspective.
     const project = (p: P, z = 0): P & { s: number } => {
-      const ax = 0.22 + tiltX, ay = -0.12 + tiltY;
+      const ax = 0.22, ay = -0.12;
       const ca = Math.cos(ay), sa = Math.sin(ay), cb = Math.cos(ax), sb = Math.sin(ax);
       const x1 = p.x * ca + z * sa;
       const z1 = -p.x * sa + z * ca;
@@ -95,48 +101,109 @@ export function HeroArt() {
     };
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = box.clientWidth;
       h = box.clientHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+      for (const c of [canvas, still]) {
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+      }
       canvas.style.width = w + 'px';
       canvas.style.height = h + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       wide = w >= 760;
       S = wide ? Math.min(h * 0.86, w * 0.46) : Math.min(w * 0.92, h * 0.56);
       cx = wide ? w * 0.72 : w * 0.5;
       cy = wide ? h * 0.5 : h * 0.31;
-      // Dashes fill the rest of the section, not the map itself.
-      tiltX = tiltY = 0;
-      mapMask = SHAPE.map((p) => project({ x: p.x * 1.08, y: p.y * 1.08 }));
+
+      const mask = SHAPE.map((p) => project({ x: p.x * 1.08, y: p.y * 1.08 }));
       dashes = [];
       let seed = 11;
       const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
       for (let y = GAP / 2; y < h; y += GAP) {
         for (let x = GAP / 2; x < w; x += GAP) {
           const px = x + rand() * 8, py = y + rand() * 8;
-          if (!inside(px, py, mapMask)) dashes.push({ x: px, y: py, k: Math.random() });
+          if (!inside(px, py, mask)) dashes.push({ x: px, y: py });
         }
       }
+      const home = flat(...HOME);
+      pin = project(home, -0.02);
+      arcs = CITIES.map(([lo, la]) => {
+        const c = flat(lo, la);
+        return Array.from({ length: 25 }, (_, i) => {
+          const u = i / 24;
+          return project({ x: home.x + (c.x - home.x) * u, y: home.y + (c.y - home.y) * u }, -Math.sin(Math.PI * u) * 0.09);
+        });
+      });
+      paintStill();
       draw();
     };
 
-    const draw = () => {
-      ctx.clearRect(0, 0, w, h);
+    const paintStill = () => {
+      if (!w || !h) return;
+      sctx.clearRect(0, 0, w, h);
+      // faint resting dots of the field
+      sctx.fillStyle = rgba(GREEN, 0.12);
+      for (const d of dashes) sctx.fillRect(d.x - 0.8, d.y - 0.8, 1.6, 1.6);
+      // India: a soft shadow below, then the dots (gives it depth)
+      const dot = wide ? 2.6 : 2.1;
+      sctx.fillStyle = 'rgba(15,60,40,0.07)';
+      for (const d of MAP_DOTS) {
+        const q = project(d, 0.05);
+        sctx.fillRect(q.x - dot * 0.6, q.y - dot * 0.6, dot * 1.2 * q.s, dot * 1.2 * q.s);
+      }
+      for (const d of MAP_DOTS) {
+        const q = project(d, -0.012);
+        const near = Math.max(0, 1 - d.home / 0.075); // Andhra Pradesh glows gold
+        const c = near > 0 ? GOLD.map((v, i) => Math.round(GREEN[i] + (v - GREEN[i]) * near)) : LIGHT.map((v, i) => Math.round(v + (GREEN[i] - v) * d.south));
+        sctx.fillStyle = rgba(c, 0.75 + 0.25 * Math.max(near, d.south));
+        const r = dot * q.s;
+        sctx.fillRect(q.x - r / 2, q.y - r / 2, r, r);
+      }
+      // trade arcs and city dots
+      sctx.lineWidth = 1.4;
+      sctx.strokeStyle = rgba(GREEN, 0.45);
+      sctx.beginPath();
+      for (const pts of arcs) pts.forEach((p, i) => (i ? sctx.lineTo(p.x, p.y) : sctx.moveTo(p.x, p.y)));
+      sctx.stroke();
+      sctx.fillStyle = rgba(GREEN, 0.9);
+      for (const pts of arcs) {
+        sctx.beginPath();
+        sctx.arc(pts[24].x, pts[24].y, 3, 0, Math.PI * 2);
+        sctx.fill();
+      }
+      sctx.fillStyle = rgba(GREEN, 1);
+      sctx.beginPath();
+      sctx.arc(pin.x, pin.y, 5.5, 0, Math.PI * 2);
+      sctx.fill();
+      sctx.fillStyle = '#fff';
+      sctx.beginPath();
+      sctx.arc(pin.x, pin.y, 2.2, 0, Math.PI * 2);
+      sctx.fill();
+    };
 
-      // --- the cursor field (like the reference video)
-      const R = wide ? 150 : 110, SP = wide ? 80 : 60;
+    const draw = () => {
+      if (!w || !h) return; // hidden or not laid out yet
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(still, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // the cursor field: only dashes near the ring move, the rest are the still dots
+      const R = wide ? 150 : 110, SP = wide ? 80 : 60, reach = R + SP * 2.4;
       ctx.lineCap = 'round';
       for (const d of dashes) {
         const dx = d.x - ring.x, dy = d.y - ring.y;
+        if (dx > reach || dx < -reach || dy > reach || dy < -reach) continue;
         const dist = Math.hypot(dx, dy);
+        if (dist > reach) continue;
         const g = Math.exp(-((dist - R) * (dist - R)) / (2 * SP * SP));
-        const a = 0.07 + 0.75 * g;
+        if (g < 0.05) continue;
         const ang = Math.atan2(dy, dx);
         const len = 1.4 + 7 * g;
         const ux = Math.cos(ang) * len * 0.5, uy = Math.sin(ang) * len * 0.5;
-        ctx.globalAlpha = a;
+        ctx.globalAlpha = 0.1 + 0.75 * g;
         ctx.strokeStyle = PALETTE[Math.floor(((ang + Math.PI) / (Math.PI * 2)) * PALETTE.length) % PALETTE.length];
         ctx.lineWidth = 1.2 + g * 1.3;
         ctx.beginPath();
@@ -146,66 +213,23 @@ export function HeroArt() {
       }
       ctx.globalAlpha = 1;
 
-      // --- India: a soft shadow below, then the dots on top (gives it depth)
-      const dot = wide ? 2.6 : 2.1;
-      ctx.fillStyle = 'rgba(15,60,40,0.07)';
-      for (const d of MAP_DOTS) {
-        const q = project(d, 0.05);
-        ctx.fillRect(q.x - dot * 0.6, q.y - dot * 0.6, dot * 1.2 * q.s, dot * 1.2 * q.s);
-      }
-      for (const d of MAP_DOTS) {
-        const q = project(d, -0.012);
-        const near = Math.max(0, 1 - d.home / 0.075); // Andhra Pradesh glows gold
-        const c = near > 0 ? GOLD.map((v, i) => Math.round(GREEN[i] + (v - GREEN[i]) * near)) : LIGHT.map((v, i) => Math.round(v + (GREEN[i] - v) * d.south));
-        ctx.fillStyle = rgba(c, 0.75 + 0.25 * Math.max(near, d.south));
-        const r = dot * q.s;
-        ctx.fillRect(q.x - r / 2, q.y - r / 2, r, r);
-      }
-
-      // --- trades: arcs from Guntur to cities, raised in 3D, with parcels moving
-      const home = flat(...HOME);
-      ctx.lineWidth = 1.4;
-      CITIES.forEach(([lo, la], k) => {
-        const c = flat(lo, la);
-        const pts: P[] = [];
-        for (let i = 0; i <= 24; i++) {
-          const u = i / 24;
-          pts.push(project({ x: home.x + (c.x - home.x) * u, y: home.y + (c.y - home.y) * u }, -Math.sin(Math.PI * u) * 0.09));
-        }
-        ctx.strokeStyle = rgba(GREEN, 0.45);
-        ctx.beginPath();
-        pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-        ctx.stroke();
-        const u = (t * 0.22 + k * 0.29) % 1;
-        const m = pts[Math.round(u * 24)];
-        ctx.fillStyle = rgba(GOLD, 1);
+      // parcels moving along the arcs, and the slow ring around Guntur
+      ctx.fillStyle = rgba(GOLD, 1);
+      arcs.forEach((pts, k) => {
+        const m = pts[Math.round(((t * 0.22 + k * 0.29) % 1) * 24)];
         ctx.beginPath();
         ctx.arc(m.x, m.y, 2.8, 0, Math.PI * 2);
         ctx.fill();
-        const end = pts[24];
-        ctx.fillStyle = rgba(GREEN, 0.9);
-        ctx.beginPath();
-        ctx.arc(end.x, end.y, 3, 0, Math.PI * 2);
-        ctx.fill();
       });
-      // Guntur: a pin with a slow ring around it.
-      const g = project(home, -0.02);
       const pulse = (t * 0.6) % 1;
       ctx.strokeStyle = rgba(GOLD, 0.6 * (1 - pulse));
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(g.x, g.y, 6 + pulse * 22, 0, Math.PI * 2);
+      ctx.arc(pin.x, pin.y, 6 + pulse * 22, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = rgba(GREEN, 1);
-      ctx.beginPath();
-      ctx.arc(g.x, g.y, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.arc(g.x, g.y, 2.2, 0, Math.PI * 2);
-      ctx.fill();
     };
 
+    const intro = () => document.documentElement.dataset.intro === 'on';
     const tick = (now: number) => {
       frame = 0;
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
@@ -216,13 +240,11 @@ export function HeroArt() {
       if (ring.x < -900) Object.assign(ring, target);
       ring.x += (target.x - ring.x) * 0.12;
       ring.y += (target.y - ring.y) * 0.12;
-      tiltX += (wantX - tiltX) * 0.06;
-      tiltY += (wantY - tiltY) * 0.06;
       draw();
       if (visible && !document.hidden) frame = requestAnimationFrame(tick);
     };
     const start = () => {
-      if (calm || frame || !visible || document.hidden) return;
+      if (calm || frame || !visible || document.hidden || intro()) return;
       last = 0;
       frame = requestAnimationFrame(tick);
     };
@@ -235,16 +257,12 @@ export function HeroArt() {
       if (e.pointerType !== 'mouse') return;
       const r = box.getBoundingClientRect();
       mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
-      wantY = ((e.clientX - r.left) / r.width - 0.5) * 0.35;
-      wantX = ((e.clientY - r.top) / r.height - 0.5) * -0.25;
     };
     const onLeave = () => {
       mouse = null;
-      wantX = wantY = 0;
     };
     const onVis = () => (document.hidden ? stop() : start());
 
-    if (calm) Object.assign(ring, { x: w * 0.3, y: h * 0.5 });
     resize();
     if (calm) {
       ring.x = w * 0.3;
@@ -262,6 +280,7 @@ export function HeroArt() {
     box.addEventListener('pointermove', onMove, { passive: true });
     box.addEventListener('pointerleave', onLeave);
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('stockloop:intro-done', start);
     start();
     return () => {
       stop();
@@ -270,6 +289,7 @@ export function HeroArt() {
       box.removeEventListener('pointermove', onMove);
       box.removeEventListener('pointerleave', onLeave);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('stockloop:intro-done', start);
     };
   }, []);
 

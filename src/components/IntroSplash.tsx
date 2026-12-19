@@ -4,12 +4,21 @@ import { useEffect, useRef, useState } from 'react';
 const SEEN = 'stockloop-intro-seen';
 
 /** The intro video that fits this screen: phone, tablet or desktop. */
-function introSource() {
+function introName() {
   const w = window.innerWidth;
   const portrait = window.innerHeight > w;
-  if (w < 600) return '/intro/mobile.mp4';
-  if (w < 1100 && portrait) return '/intro/tablet.mp4';
-  return w < 900 ? '/intro/tablet.mp4' : '/intro/desktop.mp4';
+  if (w < 600) return 'mobile';
+  if (w < 1100 && portrait) return 'tablet';
+  return w < 900 ? 'tablet' : 'desktop';
+}
+
+/** While the intro plays, the page behind it holds its animations (see HeroArt). */
+function markIntro(on: boolean) {
+  if (on) document.documentElement.dataset.intro = 'on';
+  else {
+    delete document.documentElement.dataset.intro;
+    window.dispatchEvent(new Event('stockloop:intro-done'));
+  }
 }
 
 function shouldShow() {
@@ -24,14 +33,18 @@ function shouldShow() {
 }
 
 /**
- * The StockLoop logo intro (4.5 s), once per visit. Tap Skip, press Esc, or wait;
+ * The StockLoop logo intro (3 s), once per visit. Tap Skip, press Esc, or wait;
  * it fades into the site. Never blocks the site if the video cannot play.
  */
 export function IntroSplash({ onDone }: { onDone?: () => void }) {
   const [show, setShow] = useState(shouldShow);
   // Nothing to play: the site is ready at once.
+  const [name] = useState(introName);
   useEffect(() => {
-    if (!show) onDone?.();
+    if (!show) {
+      markIntro(false);
+      onDone?.();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show]);
   const [leaving, setLeaving] = useState(false);
@@ -44,12 +57,13 @@ export function IntroSplash({ onDone }: { onDone?: () => void }) {
     } catch {
       /* ignore */
     }
+    markIntro(true);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && finish();
     window.addEventListener('keydown', onKey);
-    // Safety net: never stay longer than 7 s, even if the video stalls.
-    const timer = window.setTimeout(finish, 7000);
+    // Safety net: never stay longer than 4.5 s, even if the video stalls.
+    const timer = window.setTimeout(finish, 4500);
     video.current?.play().catch(finish);
     return () => {
       document.body.style.overflow = prev;
@@ -61,10 +75,11 @@ export function IntroSplash({ onDone }: { onDone?: () => void }) {
 
   function finish() {
     setLeaving(true);
+    markIntro(false);
     window.setTimeout(() => {
       setShow(false);
       document.body.style.overflow = '';
-    }, 450);
+    }, 300);
   }
 
   if (!show) return null;
@@ -73,7 +88,8 @@ export function IntroSplash({ onDone }: { onDone?: () => void }) {
       <video
         ref={video}
         className="intro-video"
-        src={introSource()}
+        src={`/intro/${name}.mp4`}
+        poster={`/intro/${name}.jpg`}
         autoPlay
         muted
         playsInline
