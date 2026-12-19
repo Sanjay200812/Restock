@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { CancelReason, Condition, Deal, DealStatus } from './types';
 
 const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
@@ -8,7 +9,7 @@ export function formatRupees(value: number | string): string {
 }
 
 export function plural(n: number, unit: string): string {
-  return `${n} ${n === 1 ? unit : unitPlural(unit)}`;
+  return `${n} ${t(n === 1 ? unit : unitPlural(unit))}`;
 }
 
 /** One clear form everywhere: "Bath soap (pack of 4) — 3 packs". */
@@ -89,23 +90,23 @@ export interface NextStep {
 export function nextStep(
   deal: Pick<Deal, 'status' | 'buyer_shop_id' | 'seller_shop_id' | 'kind'>,
   myShopId: string,
-  names: { buyer: string; seller: string } = { buyer: 'the buyer', seller: 'the seller' },
+  names: { buyer: string; seller: string } = { buyer: t('the buyer'), seller: t('the seller') },
 ): NextStep {
   const role = roleIn(deal, myShopId);
   switch (deal.status) {
     case 'pending':
       return role === 'seller'
-        ? { actor: 'you', text: `Your turn: accept or decline this ${deal.kind === 'swap' ? 'swap' : 'order'}.` }
-        : { actor: 'other', text: `Waiting for ${names.seller} to accept or decline.` };
+        ? { actor: 'you', text: deal.kind === 'swap' ? t('Your turn: accept or decline this swap.') : t('Your turn: accept or decline this order.') }
+        : { actor: 'other', text: t('Waiting for {shop} to accept or decline.', { shop: names.seller }) };
     case 'held':
       return role === 'seller'
-        ? { actor: 'you', text: `Stock is held. When ${names.buyer} collects it, ask for their 4-digit pickup code and enter it below.` }
+        ? { actor: 'you', text: t('Stock is kept ready. When {shop} comes to collect it, ask for their 4-digit pickup code and enter it below.', { shop: names.buyer }) }
         : {
             actor: 'you',
             text:
               deal.kind === 'swap'
-                ? `Go to ${names.seller} to collect it, hand over your swap items and tell them your pickup code.`
-                : `Go to ${names.seller} to collect it, pay at pickup and tell them your pickup code.`,
+                ? t('Go to {shop} to collect it, give your swap items and tell them your pickup code.', { shop: names.seller })
+                : t('Go to {shop} to collect it, pay at pickup and tell them your pickup code.', { shop: names.seller }),
           };
     case 'picked_up':
       return { actor: 'nobody', text: 'Done. Nothing more to do.' };
@@ -121,7 +122,7 @@ export function quantityError(raw: string, max?: number, unit = 'units'): string
   if (!/^\d+$/.test(trimmed)) return 'Enter a whole number, like 1, 2 or 10.';
   const n = Number(trimmed);
   if (n <= 0) return 'Quantity must be at least 1.';
-  if (max !== undefined && n > max) return `Only ${plural(max, unit)} available.`;
+  if (max !== undefined && n > max) return t('Only {what} available.', { what: plural(max, unit) });
   return null;
 }
 

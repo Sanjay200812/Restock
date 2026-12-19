@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { signInWithPhoneCode } from '../lib/firebase';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -57,7 +58,7 @@ export default function ForgotPassword() {
     const addr = email.trim().toLowerCase();
     if (!EMAIL_RE.test(addr)) return setError('Enter a valid email address.');
     if (!oldPassword) return setError('Enter your old password.');
-    if (newPassword.length < MIN_PASSWORD) return setError(`Choose a new password of at least ${MIN_PASSWORD} characters.`);
+    if (newPassword.length < MIN_PASSWORD) return setError(t('Choose a new password of at least {n} characters.', { n: MIN_PASSWORD }));
     if (newPassword !== confirm) return setError('The two new passwords do not match.');
     if (newPassword === oldPassword) return setError('The new password must be different from the old one.');
     void run(async () => {
@@ -80,7 +81,7 @@ export default function ForgotPassword() {
     void run(async () => {
       const { error } = await db().auth.resetPasswordForEmail(addr, { redirectTo: `${window.location.origin}/reset-password` });
       if (error) throw error;
-      setInfo(`If an account uses ${addr}, we sent it a link to choose a new password.`);
+      setInfo(t('If an account uses {email}, we sent it a link to choose a new password.', { email: addr }));
     });
   };
 
@@ -93,7 +94,7 @@ export default function ForgotPassword() {
       if (status === 'none') throw new Error('No account uses this mobile number.');
       setCodeSentTo(phone);
       setCode('');
-      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
+      setInfo(t('Code sent to {phone}. Enter the 6-digit code below.', { phone: formatMobile(phone) }));
     });
   };
 
@@ -112,9 +113,9 @@ export default function ForgotPassword() {
 
   return (
     <section className="narrow" aria-labelledby="forgot-title">
-      <h1 id="forgot-title">Reset your password</h1>
+      <h1 id="forgot-title">{t('Reset your password')}</h1>
       <div className="card auth-card">
-        <div className="method-switch method-switch-3" role="tablist" aria-label="How to reset your password">
+        <div className="method-switch method-switch-3" role="tablist" aria-label={t('How to reset your password')}>
           {(
             [
               ['old', 'Old password'],
@@ -132,23 +133,23 @@ export default function ForgotPassword() {
 
         {way === 'old' && (
           <form className="auth-form" onSubmit={withOldPassword} noValidate>
-            <p className="muted small">Remember your old password? Change it here.</p>
-            <Field label="Email" htmlFor="fp-email">
+            <p className="muted small">{t('Remember your old password? Change it here.')}</p>
+            <Field label={t('Email')} htmlFor="fp-email">
               <input id="fp-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
-            <Field label="Old password" htmlFor="fp-old">
+            <Field label={t('Old password')} htmlFor="fp-old">
               <PasswordInput id="fp-old" autoComplete="current-password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} />
             </Field>
-            <Field label="New password" htmlFor="fp-new" hint={`At least ${MIN_PASSWORD} characters.`}>
+            <Field label={t('New password')} htmlFor="fp-new" hint={`At least ${MIN_PASSWORD} characters.`}>
               <PasswordInput id="fp-new" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
             </Field>
-            <Field label="Type the new password again" htmlFor="fp-confirm">
+            <Field label={t('Type the new password again')} htmlFor="fp-confirm">
               <PasswordInput id="fp-confirm" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </Field>
             <div className="actions">
               <span />
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? 'Saving…' : 'Change password'}
+                {busy ? t('Saving…') : t('Change password')}
               </button>
             </div>
           </form>
@@ -156,14 +157,14 @@ export default function ForgotPassword() {
 
         {way === 'email' && (
           <form className="auth-form" onSubmit={withEmail} noValidate>
-            <p className="muted small">We'll email you a link to choose a new password.</p>
-            <Field label="Email" htmlFor="fp-email">
+            <p className="muted small">{t('We\'ll email you a link to choose a new password.')}</p>
+            <Field label={t('Email')} htmlFor="fp-email">
               <input id="fp-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <div className="actions">
               <span />
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? 'Sending…' : 'Send link'}
+                {busy ? t('Sending…') : t('Send link')}
               </button>
             </div>
           </form>
@@ -172,36 +173,35 @@ export default function ForgotPassword() {
         {way === 'mobile' &&
           (!codeSentTo ? (
             <form className="auth-form" onSubmit={sendCode} noValidate>
-              <p className="muted small">Enter the mobile number on your account, then your 6-digit code.</p>
-              <Field label="Mobile number" htmlFor="fp-mobile">
+              <p className="muted small">{t('Enter the mobile number on your account, then your 6-digit code.')}</p>
+              <Field label={t('Mobile number')} htmlFor="fp-mobile">
                 <input id="fp-mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={mobile} onChange={(e) => setMobile(e.target.value)} />
               </Field>
               <div className="actions">
                 <span />
                 <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Checking…' : 'Send code'}
+                  {busy ? t('Checking…') : t('Send code')}
                 </button>
               </div>
             </form>
           ) : (
             <form className="auth-form" onSubmit={verifyCode} noValidate>
-              <Field label={`6-digit code sent to ${formatMobile(codeSentTo)}`} htmlFor="fp-code">
+              <Field label={t('6-digit code sent to {phone}', { phone: formatMobile(codeSentTo) })} htmlFor="fp-code">
                 <input id="fp-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
               </Field>
               <div className="actions">
                 <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy}>
-                  Change number
-                </button>
+                  {t('Change number')}</button>
 
                 <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
-                  {busy ? 'Please wait…' : 'Verify code'}
+                  {busy ? t('Please wait…') : t('Verify code')}
                 </button>
               </div>
             </form>
           ))}
       </div>
       <p>
-        <Link to="/signin">Back to Sign in</Link>
+        <Link to="/signin">{t('Back to Sign in')}</Link>
       </p>
     </section>
   );

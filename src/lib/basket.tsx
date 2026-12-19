@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getCart, getSavedIds, setCartQuantity, setSaved, type CartLine } from './api';
 import { friendlyError } from './format';
@@ -84,7 +85,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
     }
     const have = cart.find((l) => l.listing_id === listingId)?.quantity ?? 0;
     const ok = await setQuantity(listingId, have + quantity);
-    if (ok) toast({ kind: 'ok', text: `Added ${name} to your cart`, link: { to: '/cart', label: 'View cart' } });
+    if (ok) toast({ kind: 'ok', text: t('Added {name} to your cart', { name }), link: { to: '/cart', label: 'View cart' } });
     return ok;
   };
 

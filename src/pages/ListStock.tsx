@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { archiveListing, createListing, getAreas, getCategories, getMyListings, updateListing, type ListingInput } from '../lib/api';
 import { conditionLabels, formatRupees, friendlyError, itemQty, plural, priceError, quantityError, unitError } from '../lib/format';
@@ -15,7 +16,7 @@ export default function ListStock({ shop }: { shop: Shop }) {
   const [rowError, setRowError] = useState<string | null>(null);
 
   async function remove(l: Listing) {
-    if (!window.confirm(`Remove "${l.name}" from StockLoop? Buyers will no longer see it.`)) return;
+    if (!window.confirm(t('Remove “{item}” from StockLoop? Buyers will no longer see it.', { item: l.name }))) return;
     setRowError(null);
     try {
       await archiveListing(l.id);
@@ -30,9 +31,9 @@ export default function ListStock({ shop }: { shop: Shop }) {
 
   return (
     <section aria-labelledby="list-title">
-      <h1 id="list-title">List Extra Stock</h1>
+      <h1 id="list-title">{t('List Extra Stock')}</h1>
       <p className="lead">
-        Have stock you can't use? List it so nearby shops can order it for pickup. Listing as <strong>{shop.name}</strong>.
+        {t('Have stock you can\'t use? List it so nearby shops can order it for pickup. Listing as')}{' '}<strong>{shop.name}</strong>.
       </p>
       <ErrorNote>{areas.error || categories.error}</ErrorNote>
 
@@ -50,14 +51,14 @@ export default function ListStock({ shop }: { shop: Shop }) {
         }}
       />
 
-      <h2>Your listings</h2>
+      <h2>{t('Your listings')}</h2>
       <SuccessNote>{message}</SuccessNote>
       <ErrorNote>{rowError || listings.error}</ErrorNote>
       {listings.loading ? (
         <Loading />
       ) : !listings.data?.length ? (
-        <Empty title="You haven't listed anything yet.">
-          <p>Use the form above to list your first item.</p>
+        <Empty title={t('You haven\'t listed anything yet.')}>
+          <p>{t('Use the form above to list your first item.')}</p>
         </Empty>
       ) : (
         <ul className="item-list">
@@ -66,23 +67,21 @@ export default function ListStock({ shop }: { shop: Shop }) {
               <div className="item-main">
                 <h3>{l.name}</h3>
                 <p className="muted">
-                  {areas.data?.find((a) => a.id === l.area_id)?.name} · {conditionLabels[l.condition]} ·{' '}
-                  {formatRupees(l.price_per_unit)} per {l.unit}
+                  {areas.data?.find((a) => a.id === l.area_id)?.name} · {t(conditionLabels[l.condition])} ·{' '}
+                  {formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}{l.unit}
                 </p>
                 <dl className="facts">
-                  <div><dt>On hand</dt><dd>{plural(l.quantity_on_hand, l.unit)}</dd></div>
-                  <div><dt>Held for pickup</dt><dd>{plural(l.quantity_held, l.unit)}</dd></div>
-                  <div><dt>Available to order</dt><dd>{plural(l.quantity_available, l.unit)}</dd></div>
-                  <div><dt>Pickup window</dt><dd>{l.pickup_window}</dd></div>
+                  <div><dt>{t('On hand')}</dt><dd>{plural(l.quantity_on_hand, l.unit)}</dd></div>
+                  <div><dt>{t('Held for pickup')}</dt><dd>{plural(l.quantity_held, l.unit)}</dd></div>
+                  <div><dt>{t('Available to order')}</dt><dd>{plural(l.quantity_available, l.unit)}</dd></div>
+                  <div><dt>{t('Pickup window')}</dt><dd>{l.pickup_window}</dd></div>
                 </dl>
               </div>
               <div className="item-actions">
                 <button type="button" className="btn btn-secondary" onClick={() => { setEditing(l); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                  Edit
-                </button>
+                  {t('Edit')}</button>
                 <button type="button" className="btn btn-danger" onClick={() => remove(l)}>
-                  Remove
-                </button>
+                  {t('Remove')}</button>
               </div>
             </li>
           ))}
@@ -127,7 +126,7 @@ function ListingForm({
     ? !/^\d+$/.test(quantity.trim())
       ? 'Enter a whole number, 0 or more.'
       : Number(quantity) < held
-        ? `You have ${plural(held, editing.unit)} held for pickup, so you need at least ${held}.`
+        ? t('You have {what} kept for pickup, so you need at least {n}.', { what: plural(held, editing.unit), n: held })
         : null
     : quantityError(quantity);
   const errors = {
@@ -163,7 +162,7 @@ function ListingForm({
     try {
       if (editing) {
         await updateListing(editing.id, input);
-        await onSaved(`Saved changes to ${input.name}.`);
+        await onSaved(t('Saved changes to {item}.', { item: input.name }));
       } else {
         await createListing(input);
         await onSaved(`Listed ${itemQty(input.name, input.quantity, input.unit)}.`);
@@ -178,66 +177,65 @@ function ListingForm({
   return (
     <form className="card form-grid" onSubmit={submit} noValidate aria-labelledby="listing-form-title">
       <h2 id="listing-form-title" className="span-all">
-        {editing ? `Edit ${editing.name}` : 'New listing'}
+        {editing ? `Edit ${editing.name}` : t('New listing')}
       </h2>
-      <Field label="Item name" htmlFor="l-name" error={show('name')} hint="Put the pack size here, e.g. Chocolates (56 per pack).">
-        <input id="l-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="e.g. Takeaway boxes" />
+      <Field label={t('Item name')} htmlFor="l-name" error={show('name')} hint={t('Put the pack size here, e.g. Chocolates (56 per pack).')}>
+        <input id="l-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder={t('e.g. Takeaway boxes')} />
       </Field>
-      <Field label="Category" htmlFor="l-category" error={show('category')}>
+      <Field label={t('Category')} htmlFor="l-category" error={show('category')}>
         <select id="l-category" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">Choose…</option>
+          <option value="">{t('Choose…')}</option>
           {categories.map((c) => (
             <option key={c.slug} value={c.slug}>{c.label}</option>
           ))}
         </select>
       </Field>
-      <Field label="Condition" htmlFor="l-condition" error={show('condition')}>
+      <Field label={t('Condition')} htmlFor="l-condition" error={show('condition')}>
         <select id="l-condition" value={condition} onChange={(e) => setCondition(e.target.value as Condition)}>
-          <option value="">Choose…</option>
+          <option value="">{t('Choose…')}</option>
           {(Object.keys(conditionLabels) as Condition[]).map((c) => (
-            <option key={c} value={c}>{conditionLabels[c]}</option>
+            <option key={c} value={c}>{t(conditionLabels[c])}</option>
           ))}
         </select>
       </Field>
-      <Field label="Pickup area" htmlFor="l-area" error={show('area')}>
+      <Field label={t('Pickup area')} htmlFor="l-area" error={show('area')}>
         <select id="l-area" value={areaId} onChange={(e) => setAreaId(e.target.value)}>
-          <option value="">Choose…</option>
+          <option value="">{t('Choose…')}</option>
           {areas.map((a) => (
             <option key={a.id} value={a.id}>{a.name}</option>
           ))}
         </select>
       </Field>
       <Field
-        label={editing ? 'Quantity on hand' : 'Quantity'}
+        label={editing ? t('Quantity on hand') : t('Quantity')}
         htmlFor="l-qty"
         error={show('quantity')}
-        hint={editing && held > 0 ? `Includes ${plural(held, editing.unit)} held for pickup. It can't go below that.` : 'Whole numbers only.'}
+        hint={editing && held > 0 ? t('Includes {what} kept for pickup. It can’t go below that.', { what: plural(held, editing.unit) }) : t('Whole numbers only.')}
       >
         <input id="l-qty" type="number" inputMode="numeric" min={editing ? held : 1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </Field>
-      <Field label="Unit" htmlFor="l-unit" error={show('unit')} hint={editing && held > 0 ? "Can't change while orders are open." : 'Quantity and price are counted in this unit.'}>
+      <Field label={t('Unit')} htmlFor="l-unit" error={show('unit')} hint={editing && held > 0 ? t('Can\'t change while orders are open.') : t('Quantity and price are counted in this unit.')}>
         <UnitField id="l-unit" value={unit} onChange={setUnit} disabled={Boolean(editing && held > 0)} />
       </Field>
-      <Field label={unit.trim() && !unitError(unit) ? `Price per ${unit.trim()} (₹)` : 'Price per unit (₹)'} htmlFor="l-price" error={show('price')}>
+      <Field label={unit.trim() && !unitError(unit) ? t('Price per {unit} (₹)', { unit: t(unit.trim()) }) : t('Price per unit (₹)')} htmlFor="l-price" error={show('price')}>
         <input id="l-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 100" />
       </Field>
-      <Field label="Pickup window" htmlFor="l-window" error={show('pickupWindow')} hint="When buyers can collect, e.g. Mon–Sat, 10am–6pm">
+      <Field label={t('Pickup window')} htmlFor="l-window" error={show('pickupWindow')} hint={t('When buyers can collect, e.g. Mon–Sat, 10am–6pm')}>
         <input id="l-window" value={pickupWindow} onChange={(e) => setPickupWindow(e.target.value)} maxLength={120} />
       </Field>
-      <Field label="Notes (optional)" htmlFor="l-notes" hint="Pack size, brand, expiry, anything useful.">
+      <Field label={t('Notes (optional)')} htmlFor="l-notes" hint={t('Pack size, brand, expiry, anything useful.')}>
         <textarea id="l-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} />
       </Field>
       <div className="span-all">
-        {submitted && hasErrors && <ErrorNote>Please fix the highlighted fields.</ErrorNote>}
+        {submitted && hasErrors && <ErrorNote>{t('Please fix the highlighted fields.')}</ErrorNote>}
         <ErrorNote>{error}</ErrorNote>
         <div className="actions">
           {editing && (
             <button type="button" className="btn btn-secondary" onClick={onCancelEdit}>
-              Cancel edit
-            </button>
+              {t('Cancel edit')}</button>
           )}
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : editing ? 'Save changes' : 'List item'}
+            {busy ? t('Saving…') : editing ? t('Save changes') : t('List item')}
           </button>
         </div>
       </div>

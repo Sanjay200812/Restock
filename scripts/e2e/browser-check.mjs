@@ -147,9 +147,51 @@ async function flow(browser, label, contextOptions, app) {
   page.on('dialog', (d) => d.accept());
   const shot = (name) => page.screenshot({ path: join(shots, `${label}-${name}.png`), fullPage: true });
 
+  // Count location requests: the site must not ask until "Use my current location" is pressed.
+  await page.addInitScript(() => {
+    window.__locationAsks = 0;
+    const geo = navigator.geolocation;
+    const original = geo.getCurrentPosition.bind(geo);
+    geo.getCurrentPosition = (...args) => {
+      window.__locationAsks += 1;
+      return original(...args);
+    };
+  });
   await page.goto(app);
+
+  // A new phone or computer is asked for its language once, then never again.
+  const langDialog = page.getByRole('dialog', { name: /Choose your language/ });
+  await langDialog.waitFor();
+  expect(await langDialog.getByRole('button', { name: /తెలుగు/ }).isVisible() && await langDialog.getByRole('button', { name: /हिंदी/ }).isVisible(), 'a new visitor is asked to choose English, Telugu or Hindi');
+  await shot('00-language');
+  await langDialog.getByRole('button', { name: /తెలుగు/ }).click();
+  await page.getByRole('heading', { name: 'దగ్గరి షాపుల నుండి స్టాక్ వెతకండి' }).waitFor();
+  await page.getByRole('button', { name: 'నా లొకేషన్ వాడండి' }).waitFor();
+  expect(true, 'choosing Telugu shows the site in Telugu');
+  await shot('00b-telugu');
+  await page.reload();
+  await page.getByRole('heading', { name: 'దగ్గరి షాపుల నుండి స్టాక్ వెతకండి' }).waitFor();
+  expect((await langDialog.count()) === 0, 'the language is remembered and not asked again');
+  // Change it back from the menu (side menu on phones, footer on wide screens).
+  const pickLanguage = async (openMenu, menuName, button) => {
+    const burger = page.getByRole('button', { name: openMenu });
+    if (await burger.isVisible()) {
+      await burger.click();
+      await page.getByRole('dialog', { name: menuName }).getByRole('button', { name: button }).click();
+    } else await page.getByRole('contentinfo').getByRole('button', { name: button }).click();
+  };
+  await pickLanguage('మెనూ తెరవండి', 'మెనూ', 'हिंदी');
+  await page.getByRole('heading', { name: 'पास की दुकानों से स्टॉक ढूंढें' }).waitFor();
+  expect(true, 'the language can be changed from the menu (Hindi)');
+  await page.getByRole('button', { name: 'मेरी लोकेशन इस्तेमाल करें' }).waitFor();
+  await shot('00c-hindi');
+  await pickLanguage('मेनू खोलें', 'मेनू', 'English');
+
   await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
   expect(await page.getByRole('banner').getByText('StockLoop').isVisible(), 'home shows the StockLoop name and logo in the top bar');
+  expect((await page.evaluate(() => window.__locationAsks)) === 0, 'the location is not asked for until the visitor presses "Use my current location"');
+  await page.getByRole('button', { name: 'Use my current location' }).click();
+  expect((await page.evaluate(() => window.__locationAsks)) === 1, 'pressing "Use my current location" asks for the location');
   // The browser reports a position near Guntur, so the home page opens on Guntur's stores.
   await page.getByTestId('location-status').getByText(/near Guntur/).waitFor();
   await page.getByRole('heading', { name: 'Stores in Guntur' }).waitFor();
@@ -411,7 +453,7 @@ async function flow(browser, label, contextOptions, app) {
   expect((await page.locator('dialog').innerText()).includes('Mon–Sat, 10am–6pm'), 'review shows the pickup window');
   await shot('3-review');
   await page.getByRole('button', { name: 'Send request' }).click();
-  await page.getByText(/Order sent: Takeaway boxes — 8 packs for ₹800/).waitFor();
+  await page.getByText(/Request sent: Takeaway boxes — 8 packs for ₹800/).waitFor();
   expect(true, 'order placed: Waiting for Seller');
 
   await openMenu(page, 'My Deals');
@@ -430,7 +472,7 @@ async function flow(browser, label, contextOptions, app) {
   expect((await page.getByTestId('next-step').innerText()).includes('Next: you'), 'seller sees it is their turn');
   await shot('5-seller-incoming');
   await page.getByRole('button', { name: 'Accept and hold stock' }).click();
-  await page.getByText(/Accepted\. Takeaway boxes — 8 packs is now held/).waitFor();
+  await page.getByText(/Accepted\. Takeaway boxes — 8 packs is now kept/).waitFor();
 
   await openMenu(page, 'Find Stock');
   await chooseArea(page, 'Narasaraopet');

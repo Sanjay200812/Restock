@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { Area } from './types';
 
 const KEY = 'stockloop.area';
@@ -28,17 +29,19 @@ export function nearestArea(areas: Area[], here: { lat: number; lng: number }): 
  */
 export function detectPosition(timeoutMs = 10_000): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject(new Error('This browser cannot share its location.'));
+    if (!('geolocation' in navigator)) return reject(new Error(t('This browser cannot share its location.')));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
       (e) =>
         reject(
           new Error(
-            e.code === e.PERMISSION_DENIED
-              ? 'Location is turned off for this site.'
-              : e.code === e.TIMEOUT
-                ? 'Finding your location took too long.'
-                : 'Your location is not available right now.',
+            t(
+              e.code === e.PERMISSION_DENIED
+                ? 'Location is turned off for this site.'
+                : e.code === e.TIMEOUT
+                  ? 'Finding your location took too long.'
+                  : 'Your location is not available right now.',
+            ),
           ),
         ),
       { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 10 * 60_000 },

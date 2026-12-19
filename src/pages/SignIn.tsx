@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { signInWithPhoneCode } from '../lib/firebase';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -45,7 +46,7 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(() => {
     const p = new URLSearchParams(window.location.search);
     const msg = p.get('error_description') || p.get('error');
-    return msg ? `Sign-in did not finish: ${msg}` : null;
+    return msg ? t('Sign-in did not finish: {why}', { why: msg }) : null;
   });
 
   if (loading) return <Loading />;
@@ -77,7 +78,7 @@ export default function SignIn() {
       // The password was refused. Is there an account with this email at all?
       switch (await accountStatus({ email: addr })) {
         case 'none':
-          return navigate('/signup', { state: { email: addr, notice: `No account uses ${addr} yet. Create your account below.` } });
+          return navigate('/signup', { state: { email: addr, notice: t('No account uses {email} yet. Create your account below.', { email: addr }) } });
         case 'password':
           return setError('Wrong password. Try again, or tap "Forgot password?".');
         case 'google':
@@ -101,7 +102,7 @@ export default function SignIn() {
       const { error } = await db().auth.resend({ type: 'signup', email: unconfirmed, options: { emailRedirectTo: `${window.location.origin}/signin` } });
       if (error) throw error;
       setError(null);
-      setInfo(`We sent a new confirmation link to ${unconfirmed}.`);
+      setInfo(t('We sent a new confirmation link to {email}.', { email: unconfirmed }));
     } catch (err) {
       setError(friendlyAuthError(err));
     } finally {
@@ -119,11 +120,11 @@ export default function SignIn() {
       // Check first, so an unknown number goes to Create account.
       const status = await accountStatus({ phone });
       if (status === 'none') {
-        return navigate('/signup', { state: { phone, notice: `No account uses ${formatMobile(phone)} yet. Create your account below.` } });
+        return navigate('/signup', { state: { phone, notice: t('No account uses {email} yet. Create your account below.', { email: formatMobile(phone) }) } });
       }
       setCodeSentTo(phone);
       setCode('');
-      setInfo(`Code sent to ${formatMobile(phone)}. Enter the 6-digit code below.`);
+      setInfo(t('Code sent to {phone}. Enter the 6-digit code below.', { phone: formatMobile(phone) }));
     } catch (err) {
       setError(friendlyAuthError(err));
     } finally {
@@ -141,7 +142,7 @@ export default function SignIn() {
     try {
       const result = await signInWithPhoneCode(codeSentTo, token);
       if (result.status === 'new') {
-        return navigate('/signup', { state: { phone: codeSentTo, notice: `${formatMobile(codeSentTo)} is verified. Create your account below.` } });
+        return navigate('/signup', { state: { phone: codeSentTo, notice: t('{phone} is verified. Create your account below.', { phone: formatMobile(codeSentTo) }) } });
       }
       // Signed in: this page now sends you on.
     } catch (err) {
@@ -154,15 +155,13 @@ export default function SignIn() {
 
   return (
     <section className="narrow" aria-labelledby="signin-title">
-      <h1 id="signin-title">Sign in to StockLoop</h1>
+      <h1 id="signin-title">{t('Sign in to StockLoop')}</h1>
       <div className="card auth-card">
-        <div className="method-switch" role="tablist" aria-label="How to sign in">
+        <div className="method-switch" role="tablist" aria-label={t('How to sign in')}>
           <button type="button" role="tab" id="tab-email" aria-controls="panel-email" aria-selected={tab === 'email'} className={tab === 'email' ? 'on' : ''} onClick={() => reset('email')}>
-            Sign in
-          </button>
+            {t('Sign in')}</button>
           <button type="button" role="tab" id="tab-mobile" aria-controls="panel-mobile" aria-selected={tab === 'mobile'} className={tab === 'mobile' ? 'on' : ''} onClick={() => reset('mobile')}>
-            Mobile number
-          </button>
+            {t('Mobile number')}</button>
         </div>
 
         <SavedAccountsList onError={setError} />
@@ -171,62 +170,61 @@ export default function SignIn() {
         {unconfirmed && (
           <p>
             <button type="button" className="link" onClick={() => void resendConfirmation()} disabled={busy !== null}>
-              {busy === 'resend' ? 'Sending…' : 'Send the confirmation link again'}
+              {busy === 'resend' ? t('Sending…') : t('Send the confirmation link again')}
             </button>
           </p>
         )}
 
         {tab === 'email' ? (
           <form id="panel-email" role="tabpanel" aria-labelledby="tab-email" className="auth-form" onSubmit={signInWithEmail} noValidate>
-            <Field label="Email" htmlFor="auth-email">
+            <Field label={t('Email')} htmlFor="auth-email">
               <input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
-            <Field label="Password" htmlFor="auth-password">
+            <Field label={t('Password')} htmlFor="auth-password">
               <PasswordInput id="auth-password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
             <div className="actions">
-              <Link to="/forgot-password" state={{ email: email.trim() }}>Forgot password?</Link>
+              <Link to="/forgot-password" state={{ email: email.trim() }}>{t('Forgot password?')}</Link>
               <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-                {busy === 'email' ? 'Signing in…' : 'Sign in'}
+                {busy === 'email' ? t('Signing in…') : t('Sign in')}
               </button>
             </div>
           </form>
         ) : !codeSentTo ? (
           <form id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" className="auth-form" onSubmit={sendCode} noValidate>
-            <Field label="Mobile number" htmlFor="auth-mobile" hint="The number on your StockLoop account. Then enter your 6-digit code.">
+            <Field label={t('Mobile number')} htmlFor="auth-mobile" hint={t('The number on your StockLoop account. Then enter your 6-digit code.')}>
               <input id="auth-mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={mobile} onChange={(e) => setMobile(e.target.value)} />
             </Field>
             <div className="actions">
               <span />
               <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-                {busy === 'sms' ? 'Sending code…' : 'Send code'}
+                {busy === 'sms' ? t('Sending code…') : t('Send code')}
               </button>
             </div>
           </form>
         ) : (
           <form id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" className="auth-form" onSubmit={verifyCode} noValidate>
-            <Field label={`6-digit code sent to ${formatMobile(codeSentTo)}`} htmlFor="auth-code">
+            <Field label={t('6-digit code sent to {phone}', { phone: formatMobile(codeSentTo) })} htmlFor="auth-code">
               <input id="auth-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
             </Field>
             <div className="actions">
               <button type="button" className="link" onClick={() => { setCodeSentTo(null); setInfo(null); setError(null); }} disabled={busy === 'verify'}>
-                Change number
-              </button>
+                {t('Change number')}</button>
 
               <button type="submit" className="btn btn-primary" disabled={busy !== null || code.length !== 6}>
-                {busy === 'verify' ? 'Checking…' : 'Verify and sign in'}
+                {busy === 'verify' ? t('Checking…') : t('Verify and sign in')}
               </button>
             </div>
           </form>
         )}
 
         <p className="divider" role="separator">
-          <span>or</span>
+          <span>{t('or')}</span>
         </p>
         <GoogleButton onError={(m) => { setInfo(null); setError(m); }} disabled={busy !== null} />
       </div>
       <p>
-        New to StockLoop? <Link to="/signup">Create account</Link>
+        {t('New to StockLoop?')}{' '}<Link to="/signup">{t('Create account')}</Link>
       </p>
     </section>
   );
@@ -239,7 +237,7 @@ function SavedAccountsList({ onError }: { onError: (m: string) => void }) {
   if (!list.length) return null;
   return (
     <div className="saved-accounts">
-      <p className="muted small">Signed in on this browser</p>
+      <p className="muted small">{t('Signed in on this browser')}</p>
       {list.map((a) => (
         <button
           key={a.userId}
@@ -259,10 +257,10 @@ function SavedAccountsList({ onError }: { onError: (m: string) => void }) {
         >
           <span className="avatar avatar-small" aria-hidden="true">{(a.shopName || a.email || '?').charAt(0).toUpperCase()}</span>
           <span className="acct-switch-text">
-            <strong>{a.shopName ?? 'StockLoop account'}</strong>
+            <strong>{a.shopName ?? t('StockLoop account')}</strong>
             {a.email && <span className="muted small">{a.email}</span>}
           </span>
-          <span className="saved-account-go">{busy === a.userId ? 'Opening…' : 'Continue'}</span>
+          <span className="saved-account-go">{busy === a.userId ? t('Opening…') : t('Continue')}</span>
         </button>
       ))}
     </div>

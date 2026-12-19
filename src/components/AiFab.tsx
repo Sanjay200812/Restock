@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { getAreas } from '../lib/api';
@@ -29,11 +30,11 @@ export function AiFab() {
         type="button"
         className="ai-fab"
         aria-haspopup="dialog"
-        aria-label="Ask AI"
+        aria-label={t('Ask AI')}
         onClick={() => (area ? setOpen(true) : navigate('/'))}
       >
         <SparkIcon size={22} />
-        <span className="ai-fab-label">Ask AI</span>
+        <span className="ai-fab-label">{t('Ask AI')}</span>
       </button>
       {open && area && (
         <StockAssistantDialog

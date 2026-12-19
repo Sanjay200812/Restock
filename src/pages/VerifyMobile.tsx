@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { signInWithPhoneCode } from '../lib/firebase';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
@@ -32,11 +33,11 @@ export default function VerifyMobile() {
   if (verified)
     return (
       <section className="narrow" aria-labelledby="verify-title">
-        <h1 id="verify-title">Mobile number verified</h1>
+        <h1 id="verify-title">{t('Mobile number verified')}</h1>
         <div className="card auth-card">
-          <SuccessNote>You can sign in with {formatMobile(verified)} and your 6-digit code.</SuccessNote>
+          <SuccessNote>{t('You can sign in with')}{' '}{formatMobile(verified)}{' '}{t('and your 6-digit code.')}</SuccessNote>
           <p>
-            <Link className="btn btn-primary" to="/">Go to Find Stock</Link>
+            <Link className="btn btn-primary" to="/">{t('Go to Find Stock')}</Link>
           </p>
         </div>
       </section>
@@ -45,9 +46,9 @@ export default function VerifyMobile() {
   if (!phone)
     return (
       <section className="narrow">
-        <h1>Verify your mobile number</h1>
-        <p>Finish creating your account first.</p>
-        <Link className="btn btn-primary" to="/setup">Create account</Link>
+        <h1>{t('Verify your mobile number')}</h1>
+        <p>{t('Finish creating your account first.')}</p>
+        <Link className="btn btn-primary" to="/setup">{t('Create account')}</Link>
       </section>
     );
 
@@ -55,7 +56,7 @@ export default function VerifyMobile() {
     setError(null);
     setSent(true);
     setCode('');
-    setInfo(`Code sent to ${formatMobile(phone!)}. Enter the 6-digit code below.`);
+    setInfo(t('Code sent to {phone}. Enter the 6-digit code below.', { phone: formatMobile(phone!) }));
   }
 
   async function verify(e: React.FormEvent) {
@@ -78,31 +79,28 @@ export default function VerifyMobile() {
 
   return (
     <section className="narrow" aria-labelledby="verify-title">
-      <h1 id="verify-title">Verify your mobile number</h1>
+      <h1 id="verify-title">{t('Verify your mobile number')}</h1>
       <div className="card auth-card">
         <p>
-          Your account is ready. Confirm <strong>{formatMobile(phone)}</strong> with your 6-digit code so you can also sign in with
-          your mobile number.
-        </p>
+          {t('Your account is ready. Confirm')}{' '}<strong>{formatMobile(phone)}</strong>{' '}{t('with your 6-digit code so you can also sign in with your mobile number.')}</p>
         <ErrorNote>{error}</ErrorNote>
         <SuccessNote>{info}</SuccessNote>
         {!sent ? (
           <div className="actions">
             <button type="button" className="btn btn-primary" onClick={sendCode} disabled={busy}>
-              Send code
-            </button>
-            <Link className="btn btn-ghost" to="/">Skip for now</Link>
+              {t('Send code')}</button>
+            <Link className="btn btn-ghost" to="/">{t('Skip for now')}</Link>
           </div>
         ) : (
           <form className="auth-form" onSubmit={verify} noValidate>
-            <Field label={`6-digit code sent to ${formatMobile(phone)}`} htmlFor="verify-code">
+            <Field label={t('6-digit code sent to {phone}', { phone: formatMobile(phone) })} htmlFor="verify-code">
               <input id="verify-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
             </Field>
             <div className="actions">
 
-              <Link to="/">Skip for now</Link>
+              <Link to="/">{t('Skip for now')}</Link>
               <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
-                {busy ? 'Please wait…' : 'Verify'}
+                {busy ? t('Please wait…') : t('Verify')}
               </button>
             </div>
           </form>

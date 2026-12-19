@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { db } from './supabase';
 import type { Area, Category, Condition, Deal, Listing, Shop, ShopContact, StockRequest } from './types';
 
@@ -11,7 +12,8 @@ export async function getAreas(): Promise<Area[]> {
 }
 
 export async function getCategories(): Promise<Category[]> {
-  return unwrap(await db().from('categories').select('slug, label, sort_order').order('sort_order'));
+  const rows: Category[] = unwrap(await db().from('categories').select('slug, label, sort_order').order('sort_order'));
+  return rows.map((c) => ({ ...c, label: t(c.label) }));
 }
 
 export async function getShops(): Promise<Shop[]> {

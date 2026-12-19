@@ -5,17 +5,20 @@ import App from './App';
 import { SessionProvider } from './lib/session';
 import { BasketProvider } from './lib/basket';
 import { ToastProvider } from './components/Toast';
+import { LanguageRoot } from './components/Language';
 import './styles.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
-        <ToastProvider>
-          <BasketProvider>
-            <App />
-          </BasketProvider>
-        </ToastProvider>
+        <LanguageRoot>
+          <ToastProvider>
+            <BasketProvider>
+              <App />
+            </BasketProvider>
+          </ToastProvider>
+        </LanguageRoot>
       </SessionProvider>
     </BrowserRouter>
   </StrictMode>,

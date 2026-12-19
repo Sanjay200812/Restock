@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useRef, useState } from 'react';
 import { askStockAssistant } from '../lib/stockAssistant';
 import { SparkIcon } from '../components/Icons';
@@ -24,14 +25,13 @@ export default function AskForStock({ shop }: { shop: Shop }) {
 
   return (
     <section aria-labelledby="ask-title">
-      <h1 id="ask-title">Request an Item</h1>
+      <h1 id="ask-title">{t('Request an Item')}</h1>
       <div className="explain">
         <p>
-          <strong>Request an Item</strong> posts what you need: “we need this”. StockLoop then shows matching items other shops have listed.
-        </p>
+          <strong>{t('Request an Item')}</strong>{' '}{t('posts what you need: “we need this”. StockLoop then shows matching items other shops have listed.')}</p>
         <p>
-          It does not place an order. To buy an item that is already listed, use <strong>Order for Pickup</strong> in{' '}
-          <Link to="/">Find Stock</Link>.
+          {t('It does not place an order. To buy an item that is already listed, use')}{' '}<strong>{t('Order for Pickup')}</strong>{' '}{t('in')}{' '}
+          <Link to="/">{t('Find Stock')}</Link>.
         </p>
       </div>
 
@@ -45,13 +45,13 @@ export default function AskForStock({ shop }: { shop: Shop }) {
         }}
       />
 
-      <h2>Your open requests</h2>
+      <h2>{t('Your open requests')}</h2>
       <SuccessNote>{message}</SuccessNote>
       <ErrorNote>{mine.error}</ErrorNote>
       {mine.loading ? (
         <Loading />
       ) : !mine.data?.length ? (
-        <Empty title="You have no open requests." />
+        <Empty title={t('You have no open requests.')} />
       ) : (
         <ul className="item-list">
           {mine.data.map((r) => (
@@ -62,7 +62,7 @@ export default function AskForStock({ shop }: { shop: Shop }) {
               catLabel={catLabel(r.category)}
               shopName={shopName}
               onClosed={async () => {
-                setMessage(`Closed your request for ${r.item_name}.`);
+                setMessage(t('Closed your request for {item}.', { item: r.item_name }));
                 await mine.reload();
               }}
             />
@@ -70,19 +70,19 @@ export default function AskForStock({ shop }: { shop: Shop }) {
         </ul>
       )}
 
-      <h2>Other shops are asking for</h2>
-      <p className="muted">If you have any of these, list them in List Extra Stock with the same name, unit and area so they show up as a match.</p>
+      <h2>{t('Other shops are asking for')}</h2>
+      <p className="muted">{t('If you have any of these, list them in List Extra Stock with the same name, unit and area so they show up as a match.')}</p>
       <ErrorNote>{others.error}</ErrorNote>
       {others.loading ? (
         <Loading />
       ) : !others.data?.length ? (
-        <Empty title="No other shops are asking for stock right now." />
+        <Empty title={t('No other shops are asking for stock right now.')} />
       ) : (
         <ul className="simple-list">
           {others.data.map((r) => (
             <li key={r.id}>
-              <strong>{shopName(r.shop_id)}</strong> needs <strong>{r.item_name}</strong> — {plural(r.quantity, r.unit)} in{' '}
-              {areaName(r.area_id)} by {formatDateTime(r.needed_by)}
+              <strong>{shopName(r.shop_id)}</strong>{' '}{t('needs')}{' '}<strong>{r.item_name}</strong> — {plural(r.quantity, r.unit)}{' '}{t('in')}{' '}
+              {areaName(r.area_id)}{' '}{t('by')}{' '}{formatDateTime(r.needed_by)}
             </li>
           ))}
         </ul>
@@ -124,35 +124,31 @@ function RequestCard({
             }
           }}
         >
-          Close request
-        </button>
+          {t('Close request')}</button>
       </div>
       <p className="muted">
-        {catLabel} · {areaName} · Needed by {formatDateTime(r.needed_by)}
+        {catLabel} · {areaName}{' '}{t('· Needed by')}{' '}{formatDateTime(r.needed_by)}
       </p>
       <ErrorNote>{error || matches.error}</ErrorNote>
-      <h4>Matching listings</h4>
+      <h4>{t('Matching listings')}</h4>
       <p className="hint">
-        Same item name, category, unit and area, from other shops with at least {plural(r.quantity, r.unit)} available. Pickup windows
-        are shown for you to check — StockLoop does not compare them with your needed-by time.
-      </p>
+        {t('Same item name, category, unit and area, from other shops with at least')}{' '}{plural(r.quantity, r.unit)}{' '}{t('available. Pickup windows are shown for you to check — StockLoop does not compare them with your needed-by time.')}</p>
       {matches.loading ? (
-        <Loading label="Looking for matches…" />
+        <Loading label={t('Looking for matches…')} />
       ) : !matches.data?.length ? (
-        <Empty title="No matches yet.">
-          <p>We'll show matches here as soon as a nearby shop lists this item with enough stock.</p>
+        <Empty title={t('No matches yet.')}>
+          <p>{t('We\'ll show matches here as soon as a nearby shop lists this item with enough stock.')}</p>
         </Empty>
       ) : (
         <ul className="simple-list">
           {matches.data.map((l) => (
             <li key={l.id} className="match">
               <span>
-                <strong>{shopName(l.shop_id)}</strong>: {plural(l.quantity_available, l.unit)} at {formatRupees(l.price_per_unit)} per{' '}
-                {l.unit}. Pickup: {l.pickup_window}
+                <strong>{shopName(l.shop_id)}</strong>: {plural(l.quantity_available, l.unit)}{' '}{t('at')}{' '}{formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}
+                {l.unit}{t('. Pickup:')}{' '}{l.pickup_window}
               </span>
               <Link className="btn btn-primary btn-small" to={`/?area=${l.area_id}&shop=${l.shop_id}`}>
-                Order for Pickup
-              </Link>
+                {t('Order for Pickup')}</Link>
             </li>
           ))}
         </ul>
@@ -209,7 +205,7 @@ function RequestForm({
         unit: unit.trim(),
         neededBy: new Date(neededBy).toISOString(),
       });
-      await onSaved(`Posted: you need ${itemQty(itemName.trim(), Number(quantity), unit.trim())}.`);
+      await onSaved(t('Posted: you need {what}.', { what: itemQty(itemName.trim(), Number(quantity), unit.trim()) }));
       setItemName('');
       setQuantity('');
       setNeededBy('');
@@ -248,7 +244,7 @@ function RequestForm({
       setAiNote({
         kind: 'ok',
         text: rows.length
-          ? `Filled in. ${rows.length} shop${rows.length > 1 ? 's' : ''} in ${areaName} already list${rows.length > 1 ? '' : 's'} “${intent.query}”. Check Find Stock before posting.`
+          ? t('Filled in. {n} shops in {area} already have “{item}”. Check Find Stock before posting.', { n: rows.length, area: areaName, item: intent.query })
           : 'Filled in. Choose a category and when you need it, then post.',
       });
     } catch (e) {
@@ -260,11 +256,10 @@ function RequestForm({
 
   return (
     <form className="card form-grid" onSubmit={submit} noValidate aria-labelledby="ask-form-title">
-      <h2 id="ask-form-title" className="span-all">Post what you need</h2>
+      <h2 id="ask-form-title" className="span-all">{t('Post what you need')}</h2>
       <div className="ai-fill span-all">
         <label htmlFor="ai-fill-input">
-          <SparkIcon size={18} /> Describe it in your words (English or Telugu)
-        </label>
+          <SparkIcon size={18} />{' '}{t('Describe it in your words (English or Telugu)')}</label>
         <div className="ai-fill-row">
           <input
             id="ai-fill-input"
@@ -277,50 +272,50 @@ function RequestForm({
                 void fillWithAi();
               }
             }}
-            placeholder="e.g. I need 10 kg sona masoori rice"
+            placeholder={t('e.g. I need 10 kg sona masoori rice')}
             autoComplete="off"
           />
           <button type="button" className="btn btn-secondary" disabled={aiBusy || !aiText.trim()} onClick={() => void fillWithAi()}>
             <SparkIcon size={18} />
-            {aiBusy ? 'Reading…' : 'Fill with AI'}
+            {aiBusy ? t('Reading…') : t('Fill with AI')}
           </button>
         </div>
         <div aria-live="polite">{aiNote && <p className={aiNote.kind === 'error' ? 'note note-error' : 'note'}>{aiNote.text}</p>}</div>
       </div>
-      <Field label="Item" htmlFor="r-item" error={show('itemName')}>
-        <input id="r-item" value={itemName} onChange={(e) => setItemName(e.target.value)} maxLength={120} placeholder="e.g. Takeaway boxes" />
+      <Field label={t('Item')} htmlFor="r-item" error={show('itemName')}>
+        <input id="r-item" value={itemName} onChange={(e) => setItemName(e.target.value)} maxLength={120} placeholder={t('e.g. Takeaway boxes')} />
       </Field>
-      <Field label="Category" htmlFor="r-category" error={show('category')}>
+      <Field label={t('Category')} htmlFor="r-category" error={show('category')}>
         <select id="r-category" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">Choose…</option>
+          <option value="">{t('Choose…')}</option>
           {categories.map((c) => (
             <option key={c.slug} value={c.slug}>{c.label}</option>
           ))}
         </select>
       </Field>
-      <Field label="Area" htmlFor="r-area" error={show('area')}>
+      <Field label={t('Area')} htmlFor="r-area" error={show('area')}>
         <select id="r-area" value={areaId} onChange={(e) => setAreaId(e.target.value)}>
-          <option value="">Choose…</option>
+          <option value="">{t('Choose…')}</option>
           {areas.map((a) => (
             <option key={a.id} value={a.id}>{a.name}</option>
           ))}
         </select>
       </Field>
-      <Field label="Quantity" htmlFor="r-qty" error={show('quantity')}>
+      <Field label={t('Quantity')} htmlFor="r-qty" error={show('quantity')}>
         <input id="r-qty" type="number" inputMode="numeric" min={1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </Field>
-      <Field label="Unit" htmlFor="r-unit" error={show('unit')} hint="Use the same unit sellers use, e.g. pack">
+      <Field label={t('Unit')} htmlFor="r-unit" error={show('unit')} hint={t('Use the same unit sellers use, e.g. pack')}>
         <UnitField id="r-unit" value={unit} onChange={setUnit} />
       </Field>
-      <Field label="Needed by" htmlFor="r-needed" error={show('neededBy')}>
+      <Field label={t('Needed by')} htmlFor="r-needed" error={show('neededBy')}>
         <input id="r-needed" type="datetime-local" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
       </Field>
       <div className="span-all">
-        {submitted && hasErrors && <ErrorNote>Please fix the highlighted fields.</ErrorNote>}
+        {submitted && hasErrors && <ErrorNote>{t('Please fix the highlighted fields.')}</ErrorNote>}
         <ErrorNote>{error}</ErrorNote>
         <div className="actions">
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Posting…' : 'Post request'}
+            {busy ? t('Posting…') : t('Post request')}
           </button>
         </div>
       </div>

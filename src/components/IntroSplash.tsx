@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 
 const SEEN = 'stockloop-intro-seen';
@@ -26,8 +27,13 @@ function shouldShow() {
  * The StockLoop logo intro (4.5 s), once per visit. Tap Skip, press Esc, or wait;
  * it fades into the site. Never blocks the site if the video cannot play.
  */
-export function IntroSplash() {
+export function IntroSplash({ onDone }: { onDone?: () => void }) {
   const [show, setShow] = useState(shouldShow);
+  // Nothing to play: the site is ready at once.
+  useEffect(() => {
+    if (!show) onDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show]);
   const [leaving, setLeaving] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
 
@@ -43,12 +49,12 @@ export function IntroSplash() {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && finish();
     window.addEventListener('keydown', onKey);
     // Safety net: never stay longer than 7 s, even if the video stalls.
-    const t = window.setTimeout(finish, 7000);
+    const timer = window.setTimeout(finish, 7000);
     video.current?.play().catch(finish);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
-      window.clearTimeout(t);
+      window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show]);
@@ -63,7 +69,7 @@ export function IntroSplash() {
 
   if (!show) return null;
   return (
-    <div className={`intro${leaving ? ' intro-leaving' : ''}`} role="dialog" aria-label="StockLoop intro">
+    <div className={`intro${leaving ? ' intro-leaving' : ''}`} role="dialog" aria-label={t('StockLoop intro')}>
       <video
         ref={video}
         className="intro-video"
@@ -77,8 +83,7 @@ export function IntroSplash() {
         aria-hidden="true"
       />
       <button type="button" className="intro-skip" onClick={finish}>
-        Skip
-      </button>
+        {t('Skip')}</button>
     </div>
   );
 }

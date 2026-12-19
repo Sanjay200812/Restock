@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { db } from '../lib/supabase';
@@ -73,12 +74,12 @@ export default function SignUp() {
   if (sentTo)
     return (
       <section className="narrow" aria-labelledby="signup-title">
-        <h1 id="signup-title">Check your email</h1>
+        <h1 id="signup-title">{t('Check your email')}</h1>
         <div className="card auth-card">
-          <SuccessNote>We sent a confirmation link to {sentTo}.</SuccessNote>
-          <p>Open it on this device. Your account and business are ready the moment you sign in.</p>
+          <SuccessNote>{t('We sent a confirmation link to')}{' '}{sentTo}.</SuccessNote>
+          <p>{t('Open it on this device. Your account and business are ready the moment you sign in.')}</p>
           <p>
-            <Link className="btn btn-primary" to="/signin">Go to Sign in</Link>
+            <Link className="btn btn-primary" to="/signin">{t('Go to Sign in')}</Link>
           </p>
         </div>
       </section>
@@ -86,14 +87,14 @@ export default function SignUp() {
 
   return (
     <section className="narrow" aria-labelledby="signup-title">
-      <h1 id="signup-title">Create your StockLoop account</h1>
+      <h1 id="signup-title">{t('Create your StockLoop account')}</h1>
       <SuccessNote>{state.notice}</SuccessNote>
       <div className="card auth-card">
-        <p>Have a Google account? Start with it and we'll fill in your name and email:</p>
+        <p>{t('Have a Google account? Start with it and we\'ll fill in your name and email:')}</p>
         <GoogleButton onError={setError} />
       </div>
       <p className="divider" role="separator">
-        <span>or fill in your details</span>
+        <span>{t('or fill in your details')}</span>
       </p>
       <AccountForm
         initial={{ email: state.email ?? '', phone: state.phone ?? '' }}
@@ -104,7 +105,7 @@ export default function SignUp() {
         onSubmit={create}
       />
       <p>
-        Already have an account? <Link to="/signin">Sign in</Link>
+        {t('Already have an account?')}{' '}<Link to="/signin">{t('Sign in')}</Link>
       </p>
     </section>
   );

@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState, type InputHTMLAttributes } from 'react';
 import { EyeIcon, EyeOffIcon } from './Icons';
 
@@ -11,9 +12,9 @@ export function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>,
         type="button"
         className="password-eye"
         onClick={() => setShow((s) => !s)}
-        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-label={show ? t('Hide password') : t('Show password')}
         aria-pressed={show}
-        title={show ? 'Hide password' : 'Show password'}
+        title={show ? t('Hide password') : t('Show password')}
       >
         {show ? <EyeOffIcon size={20} /> : <EyeIcon size={20} />}
       </button>

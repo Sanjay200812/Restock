@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { addAnotherAccount, forgetAccount, savedAccounts, switchToAccount } from '../lib/accounts';
 import { useSession } from '../lib/session';
@@ -30,22 +31,22 @@ export function AccountSwitcher({ onDone, itemRole }: { onDone?: () => void; ite
 
   return (
     <div className="acct-switch">
-      {others.length > 0 && <p className="acct-switch-title muted small">Switch account</p>}
+      {others.length > 0 && <p className="acct-switch-title muted small">{t('Switch account')}</p>}
       {others.map((a) => (
         <div key={a.userId} className="acct-switch-row">
           <button type="button" role={itemRole} className="acct-switch-btn" disabled={busy !== null} onClick={() => void open(a.userId)}>
             <span className="avatar avatar-small" aria-hidden="true">{initial(a.shopName ?? a.email)}</span>
             <span className="acct-switch-text">
-              <strong>{a.shopName ?? 'StockLoop account'}</strong>
+              <strong>{a.shopName ?? t('StockLoop account')}</strong>
               {a.email && <span className="muted small">{a.email}</span>}
             </span>
-            {busy === a.userId && <span className="muted small">Opening…</span>}
+            {busy === a.userId && <span className="muted small">{t('Opening…')}</span>}
           </button>
           <button
             type="button"
             className="acct-switch-forget"
-            aria-label={`Remove ${a.shopName ?? a.email ?? 'account'} from this browser`}
-            title="Remove from this browser"
+            aria-label={t('Remove {name} from this browser', { name: a.shopName ?? a.email ?? t('account') })}
+            title={t('Remove from this browser')}
             onClick={() => {
               forgetAccount(a.userId);
               setBusy(null);
@@ -67,8 +68,7 @@ export function AccountSwitcher({ onDone, itemRole }: { onDone?: () => void; ite
           await addAnotherAccount(shop?.name); // reloads into the sign-in page
         }}
       >
-        <span className="avatar avatar-small avatar-add" aria-hidden="true">+</span> Add another account
-      </button>
+        <span className="avatar avatar-small avatar-add" aria-hidden="true">+</span>{' '}{t('Add another account')}</button>
     </div>
   );
 }

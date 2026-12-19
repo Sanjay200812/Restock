@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { Link } from 'react-router-dom';
 import { getSavedListings } from '../lib/api';
 import { useBasket } from '../lib/basket';
@@ -16,8 +17,8 @@ export default function Saved() {
   return (
     <section className="page" aria-labelledby="saved-title">
       <header className="page-head">
-        <h1 id="saved-title">Saved items</h1>
-        <p className="lead">Items you saved to come back to. Prices and stock are shown as they are now.</p>
+        <h1 id="saved-title">{t('Saved items')}</h1>
+        <p className="lead">{t('Items you saved to come back to. Prices and stock are shown as they are now.')}</p>
       </header>
       {items.loading && !items.data ? (
         <Loading />
@@ -28,11 +29,10 @@ export default function Saved() {
           <span className="empty-icon" aria-hidden="true">
             <HeartIcon size={28} />
           </span>
-          <p className="empty-title">Nothing saved yet</p>
-          <p className="muted">Tap the heart on any item to keep it here.</p>
+          <p className="empty-title">{t('Nothing saved yet')}</p>
+          <p className="muted">{t('Tap the heart on any item to keep it here.')}</p>
           <Link className="btn btn-primary" to="/">
-            Find Stock
-          </Link>
+            {t('Find Stock')}</Link>
         </div>
       ) : (
         <ul className="saved-grid">
@@ -46,22 +46,21 @@ export default function Saved() {
                     <strong className="saved-name">{l.name}</strong>
                     <span className="muted small">{l.shops?.name}</span>
                   </div>
-                  <button type="button" className="icon-btn heart on" aria-label={`Remove ${l.name} from saved`} aria-pressed="true" onClick={() => void toggleSaved(l.id, l.name)}>
+                  <button type="button" className="icon-btn heart on" aria-label={t('Remove {item} from saved', { item: l.name })} aria-pressed="true" onClick={() => void toggleSaved(l.id, l.name)}>
                     <HeartIcon size={20} filled />
                   </button>
                 </div>
                 <p className="saved-price">
-                  {formatRupees(l.price_per_unit)} <span className="muted">per {l.unit}</span>
+                  {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{l.unit}</span>
                 </p>
-                <p className="muted small">{active ? `${plural(l.quantity_available, l.unit)} available · ${l.pickup_window}` : 'Out of stock or no longer listed'}</p>
+                <p className="muted small">{active ? `${plural(l.quantity_available, l.unit)} available · ${l.pickup_window}` : t('Out of stock or no longer listed')}</p>
                 <div className="saved-actions">
                   <Link className="btn btn-ghost btn-small" to={`/?area=${l.area_id}&shop=${l.shop_id}&q=${encodeURIComponent(l.name)}`}>
-                    View in store
-                  </Link>
+                    {t('View in store')}</Link>
                   {active && !own && shop && (
                     <button type="button" className="btn btn-primary btn-small" onClick={() => void addToCart(l.id, l.name, 1)}>
                       <CartIcon size={16} />
-                      {inCart(l.id) ? `In cart (${inCart(l.id)}) · add 1` : 'Add to cart'}
+                      {inCart(l.id) ? `In cart (${inCart(l.id)}) · add 1` : t('Add to cart')}
                     </button>
                   )}
                 </div>

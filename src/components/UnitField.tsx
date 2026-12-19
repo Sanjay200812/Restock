@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { UNITS } from '../lib/format';
 
 /**
@@ -10,7 +11,7 @@ export function UnitField({ id, value, onChange, disabled }: { id: string; value
   const listed = UNITS.includes(v.toLowerCase());
   return (
     <select id={id} value={listed ? v.toLowerCase() : v} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Choose…</option>
+      <option value="">{t('Choose…')}</option>
       {UNITS.map((u) => (
         <option key={u} value={u}>{u}</option>
       ))}

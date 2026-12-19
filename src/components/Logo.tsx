@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 /** StockLoop mark: a crate inside a looping arrow (stock going round between nearby shops). */
 export function LogoMark({ size = 36 }: { size?: number }) {
   return (
@@ -23,7 +24,7 @@ export function Logo({ tagline = true }: { tagline?: boolean }) {
       <LogoMark />
       <span className="logo-text">
         <span className="brand-name">StockLoop</span>
-        {tagline && <span className="brand-tag">Extra stock, nearby shops</span>}
+        {tagline && <span className="brand-tag">{t('Extra stock, nearby shops')}</span>}
       </span>
     </span>
   );

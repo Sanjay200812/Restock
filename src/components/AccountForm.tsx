@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState, type ReactNode } from 'react';
 import { getAreas } from '../lib/api';
 import { formatMobile, gstinError, normalizeMobile } from '../lib/format';
@@ -72,7 +73,7 @@ export function AccountForm({
     if (!lockedPhone && !normalizeMobile(v.phone)) e.phone = 'Enter a 10-digit mobile number, like 98480 12345.';
     if (!lockedEmail && !EMAIL_RE.test(v.email.trim())) e.email = 'Enter your email address, like name@example.com.';
     if (askPassword) {
-      if (v.password.length < MIN_PASSWORD) e.password = `Choose a password of at least ${MIN_PASSWORD} characters.`;
+      if (v.password.length < MIN_PASSWORD) e.password = t('Choose a password of at least {n} characters.', { n: MIN_PASSWORD });
       else if (confirm !== v.password) e.confirm = 'The two passwords do not match.';
     }
     if (v.shopName.trim().length < 2) e.shopName = 'Enter your business name.';
@@ -112,34 +113,34 @@ export function AccountForm({
   return (
     <form className="card signup-form" onSubmit={submit} noValidate>
       <fieldset>
-        <legend>About you</legend>
-        <Field label="Full name" htmlFor="su-fullName" error={errors.fullName}>
+        <legend>{t('About you')}</legend>
+        <Field label={t('Full name')} htmlFor="su-fullName" error={errors.fullName}>
           <input id="su-fullName" autoComplete="name" maxLength={80} value={v.fullName} onChange={(e) => set('fullName', e.target.value)} {...described('fullName')} />
         </Field>
         {lockedPhone ? (
-          <Field label="Mobile number" htmlFor="su-phone" hint="Checked by SMS when you signed in.">
+          <Field label={t('Mobile number')} htmlFor="su-phone" hint={t('Checked by SMS when you signed in.')}>
             <input id="su-phone" type="tel" value={formatMobile(lockedPhone)} readOnly />
           </Field>
         ) : (
-          <Field label="Mobile number" htmlFor="su-phone" hint="You can sign in with it. Only shops you have an open deal with can see it." error={errors.phone}>
+          <Field label={t('Mobile number')} htmlFor="su-phone" hint={t('You can sign in with it. Only shops you have an open deal with can see it.')} error={errors.phone}>
             <input id="su-phone" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98480 12345" value={v.phone} onChange={(e) => set('phone', e.target.value)} {...described('phone')} />
           </Field>
         )}
         {lockedEmail ? (
-          <Field label="Email" htmlFor="su-email" hint="From your sign-in.">
+          <Field label={t('Email')} htmlFor="su-email" hint={t('From your sign-in.')}>
             <input id="su-email" type="email" value={lockedEmail} readOnly />
           </Field>
         ) : (
-          <Field label="Email" htmlFor="su-email" hint="You sign in with it. Not shown to other shops." error={errors.email}>
-            <input id="su-email" type="email" autoComplete="email" placeholder="name@example.com" value={v.email} onChange={(e) => set('email', e.target.value)} {...described('email')} />
+          <Field label={t('Email')} htmlFor="su-email" hint={t('You sign in with it. Not shown to other shops.')} error={errors.email}>
+            <input id="su-email" type="email" autoComplete="email" placeholder={t('name@example.com')} value={v.email} onChange={(e) => set('email', e.target.value)} {...described('email')} />
           </Field>
         )}
         {askPassword && (
           <>
-            <Field label="Password" htmlFor="su-password" hint={`At least ${MIN_PASSWORD} characters.`} error={errors.password}>
+            <Field label={t('Password')} htmlFor="su-password" hint={`At least ${MIN_PASSWORD} characters.`} error={errors.password}>
               <PasswordInput id="su-password" autoComplete="new-password" value={v.password} onChange={(e) => set('password', e.target.value)} {...described('password')} />
             </Field>
-            <Field label="Type the password again" htmlFor="su-confirm" error={errors.confirm}>
+            <Field label={t('Type the password again')} htmlFor="su-confirm" error={errors.confirm}>
               <PasswordInput id="su-confirm" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} {...described('confirm')} />
             </Field>
           </>
@@ -147,35 +148,35 @@ export function AccountForm({
       </fieldset>
 
       <fieldset>
-        <legend>Your business</legend>
-        <Field label="Business name" htmlFor="su-shopName" hint="Other shops see this on your listings and orders." error={errors.shopName}>
+        <legend>{t('Your business')}</legend>
+        <Field label={t('Business name')} htmlFor="su-shopName" hint={t('Other shops see this on your listings and orders.')} error={errors.shopName}>
           <input id="su-shopName" autoComplete="organization" maxLength={80} value={v.shopName} onChange={(e) => set('shopName', e.target.value)} {...described('shopName')} />
         </Field>
-        <Field label="Type of business" htmlFor="su-businessType" error={errors.businessType}>
+        <Field label={t('Type of business')} htmlFor="su-businessType" error={errors.businessType}>
           <select id="su-businessType" value={v.businessType} onChange={(e) => set('businessType', e.target.value)} {...described('businessType')}>
-            <option value="">Choose…</option>
+            <option value="">{t('Choose…')}</option>
             {BUSINESS_TYPES.map((b) => (
               <option key={b.value} value={b.value}>{b.label}</option>
             ))}
           </select>
         </Field>
-        <Field label="Area" htmlFor="su-areaId" hint="Buyers find you by area." error={errors.areaId}>
+        <Field label={t('Area')} htmlFor="su-areaId" hint={t('Buyers find you by area.')} error={errors.areaId}>
           <select id="su-areaId" value={v.areaId} onChange={(e) => set('areaId', e.target.value)} {...described('areaId')}>
-            <option value="">Choose…</option>
+            <option value="">{t('Choose…')}</option>
             {areas.data?.map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
         </Field>
-        <Field label="Full address" htmlFor="su-pickupAddress" hint="Door number, street, landmark, town and PIN code. Shown only to shops with an open deal, for pickup." error={errors.pickupAddress}>
+        <Field label={t('Full address')} htmlFor="su-pickupAddress" hint={t('Door number, street, landmark, town and PIN code. Shown only to shops with an open deal, for pickup.')} error={errors.pickupAddress}>
           <textarea id="su-pickupAddress" rows={3} maxLength={200} autoComplete="street-address" value={v.pickupAddress} onChange={(e) => set('pickupAddress', e.target.value)} {...described('pickupAddress')} />
         </Field>
         <details className="optional-details">
-          <summary>More business details (optional)</summary>
-          <Field label="Shop phone for pickups" htmlFor="su-shopPhone" hint="Leave empty to use your mobile number." error={errors.shopPhone}>
+          <summary>{t('More business details (optional)')}</summary>
+          <Field label={t('Shop phone for pickups')} htmlFor="su-shopPhone" hint={t('Leave empty to use your mobile number.')} error={errors.shopPhone}>
             <input id="su-shopPhone" type="tel" inputMode="tel" value={v.shopPhone} onChange={(e) => set('shopPhone', e.target.value)} {...described('shopPhone')} />
           </Field>
-          <Field label="GSTIN" htmlFor="su-gstin" error={errors.gstin}>
+          <Field label={t('GSTIN')} htmlFor="su-gstin" error={errors.gstin}>
             <input id="su-gstin" maxLength={20} autoCapitalize="characters" value={v.gstin} onChange={(e) => set('gstin', e.target.value)} {...described('gstin')} />
           </Field>
         </details>
@@ -184,8 +185,7 @@ export function AccountForm({
       <div className="check-row">
         <input id="su-acceptTerms" type="checkbox" checked={v.acceptTerms} onChange={(e) => set('acceptTerms', e.target.checked)} {...described('acceptTerms')} />
         <label htmlFor="su-acceptTerms">
-          I run or work at this business, the details above are true, and I will pay or hand over stock at pickup as agreed.
-        </label>
+          {t('I run or work at this business, the details above are true, and I will pay or hand over stock at pickup as agreed.')}</label>
       </div>
       {errors.acceptTerms && <p className="field-error" id="su-acceptTerms-error">{errors.acceptTerms}</p>}
 

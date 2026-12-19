@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -23,12 +24,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={show}>
       {children}
       <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.kind}`}>
-            <span>{t.text}</span>
-            {t.link && (
-              <Link to={t.link.to} className="toast-link">
-                {t.link.label}
+        {toasts.map((x) => (
+          <div key={x.id} className={`toast toast-${x.kind}`}>
+            <span>{t(x.text)}</span>
+            {x.link && (
+              <Link to={x.link.to} className="toast-link">
+                {t(x.link.label)}
               </Link>
             )}
           </div>

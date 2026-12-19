@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
@@ -23,11 +24,10 @@ export default function ResetPassword() {
   if (!session)
     return (
       <section className="narrow">
-        <h1>Choose a new password</h1>
-        <ErrorNote>This link has expired or was already used.</ErrorNote>
+        <h1>{t('Choose a new password')}</h1>
+        <ErrorNote>{t('This link has expired or was already used.')}</ErrorNote>
         <p>
-          Go to <Link to="/forgot-password">Reset your password</Link> to get a new link or an SMS code.
-        </p>
+          {t('Go to')}{' '}<Link to="/forgot-password">{t('Reset your password')}</Link>{' '}{t('to get a new link or an SMS code.')}</p>
       </section>
     );
 
@@ -36,7 +36,7 @@ export default function ResetPassword() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < MIN_PASSWORD) return setError(`Choose a password of at least ${MIN_PASSWORD} characters.`);
+    if (password.length < MIN_PASSWORD) return setError(t('Choose a password of at least {n} characters.', { n: MIN_PASSWORD }));
     if (password !== confirm) return setError('The two passwords do not match.');
     setBusy(true);
     setError(null);
@@ -53,19 +53,19 @@ export default function ResetPassword() {
 
   return (
     <section className="narrow" aria-labelledby="reset-title">
-      <h1 id="reset-title">Choose a new password</h1>
+      <h1 id="reset-title">{t('Choose a new password')}</h1>
       <form className="card auth-form" onSubmit={submit} noValidate>
-        {who && <p className="muted small">For {who}</p>}
-        <Field label="New password" htmlFor="new-password" hint={`At least ${MIN_PASSWORD} characters.`}>
+        {who && <p className="muted small">{t('For')}{' '}{who}</p>}
+        <Field label={t('New password')} htmlFor="new-password" hint={`At least ${MIN_PASSWORD} characters.`}>
           <PasswordInput id="new-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <Field label="Type it again" htmlFor="confirm-password">
+        <Field label={t('Type it again')} htmlFor="confirm-password">
           <PasswordInput id="confirm-password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
         </Field>
         <ErrorNote>{error}</ErrorNote>
         <div className="actions">
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save new password'}
+            {busy ? t('Saving…') : t('Save new password')}
           </button>
         </div>
       </form>

@@ -782,3 +782,22 @@ html.auth-page body {
 .saved-account:hover { border-color: var(--brand); background: var(--brand-soft); }
 .saved-account .acct-switch-text { flex: 1; }
 .saved-account-go { color: var(--brand-dark); font-weight: 600; }
+
+/* Language: first-visit choice and the English · తెలుగు · हिंदी switch */
+.lang-choices { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
+.lang-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; width: 100%;
+  padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: #fff;
+  font: inherit; font-size: 1.1rem; cursor: pointer; text-align: left; min-height: 56px;
+}
+.lang-choice:hover, .lang-choice:focus-visible { border-color: var(--brand); background: var(--brand-soft); }
+.lang-switch { display: grid; gap: 0.4rem; }
+.lang-switch-label { font-size: 0.8rem; color: var(--muted, #6b7280); font-weight: 600; }
+.lang-switch-buttons { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.lang-switch-buttons button {
+  flex: 1 1 auto; min-height: 40px; padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid var(--line);
+  background: #fff; font: inherit; font-size: 0.92rem; cursor: pointer; color: var(--text);
+}
+.lang-switch-buttons button.on { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.acct-menu .lang-switch { padding: 0.5rem 0.6rem; border-top: 1px solid var(--line); }
+.site-footer .lang-switch { margin-top: 0.6rem; max-width: 300px; }

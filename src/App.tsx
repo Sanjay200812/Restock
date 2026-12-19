@@ -1,3 +1,4 @@
+import { t } from './lib/i18n';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccountSwitcher } from './components/AccountSwitcher';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -9,6 +10,8 @@ import { Empty, Loading } from './components/ui';
 import { Logo } from './components/Logo';
 import { AiFab } from './components/AiFab';
 import { IntroSplash } from './components/IntroSplash';
+import { LanguageAsk, LanguageSwitch } from './components/Language';
+import { useLanguage } from './lib/i18n';
 import { useBasket } from './lib/basket';
 import {
   BoxIcon,
@@ -51,13 +54,30 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('auth-page', authPage);
   }, [authPage]);
+  const { needsChoice } = useLanguage();
+  // The intro plays only once per visit, so remember across a language change that it is over.
+  const [introDone, setIntroDone] = useState(() => {
+    try {
+      return Boolean(sessionStorage.getItem('stockloop-intro-done'));
+    } catch {
+      return false;
+    }
+  });
+  const endIntro = useCallback(() => {
+    try {
+      sessionStorage.setItem('stockloop-intro-done', '1');
+    } catch {
+      /* ignore */
+    }
+    setIntroDone(true);
+  }, []);
   if (!isConfigured) return <NotConfigured />;
   return (
     <>
-      <IntroSplash />
+      <IntroSplash onDone={endIntro} />
+      {needsChoice && introDone && pathname === '/' && <LanguageAsk />}
       <a href="#main" className="skip-link">
-        Skip to content
-      </a>
+        {t('Skip to content')}</a>
       {authPage ? <AuthHeader /> : <Header />}
       <main id="main" className={authPage ? 'container auth-main' : 'container'}>
         <Routes>
@@ -75,7 +95,7 @@ export default function App() {
           <Route path="/verify-mobile" element={<VerifyMobile />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
-          <Route path="*" element={<Empty title="Page not found."><Link to="/">Go to Find Stock</Link></Empty>} />
+          <Route path="*" element={<Empty title={t('Page not found.')}><Link to="/">{t('Go to Find Stock')}</Link></Empty>} />
         </Routes>
       </main>
       {!authPage && <Footer />}
@@ -88,7 +108,7 @@ function AuthHeader() {
   return (
     <header className="site-header auth-header">
       <div className="container header-inner">
-        <Link to="/" className="brand" aria-label="StockLoop home">
+        <Link to="/" className="brand" aria-label={t('StockLoop home')}>
           <Logo tagline={false} />
         </Link>
       </div>
@@ -131,20 +151,20 @@ function Header() {
             ref={menuButton}
             type="button"
             className="menu-btn"
-            aria-label="Open menu"
+            aria-label={t('Open menu')}
             aria-expanded={open}
             aria-controls="side-menu"
             onClick={() => setOpen(true)}
           >
             <span className="burger" aria-hidden="true" />
           </button>
-          <Link to="/" className="brand" aria-label="StockLoop home">
+          <Link to="/" className="brand" aria-label={t('StockLoop home')}>
             <Logo />
           </Link>
-          <nav className="nav nav-wide" aria-label="Main">
+          <nav className="nav nav-wide" aria-label={t('Main')}>
             {MENU.map((m) => (
               <NavLink key={m.to} to={m.to} end={m.end}>
-                {m.label}
+                {t(m.label)}
               </NavLink>
             ))}
           </nav>
@@ -168,11 +188,9 @@ function Header() {
             ) : (
               <span className="header-actions">
                 <Link className="btn btn-ghost btn-small" to="/signin">
-                  Sign in
-                </Link>
+                  {t('Sign in')}</Link>
                 <Link className="btn btn-primary btn-small wide-only" to="/signup">
-                  Create account
-                </Link>
+                  {t('Create account')}</Link>
               </span>
             )}
           </div>
@@ -208,8 +226,7 @@ function AccountMenu() {
   if (!shop)
     return (
       <Link className="btn btn-primary btn-small" to="/setup" data-testid="signed-in-shop">
-        Finish your account
-      </Link>
+        {t('Finish your account')}</Link>
     );
 
   return (
@@ -227,40 +244,37 @@ function AccountMenu() {
           {initial(shop.name)}
         </span>
         <span className="acct-text">
-          <span className="signed-in-label">Signed in as</span>
+          <span className="signed-in-label">{t('Signed in as')}</span>
           <strong>{shop.name}</strong>
         </span>
         <ChevronDownIcon size={16} className="acct-chev" />
       </button>
       {open && (
-        <div className="acct-menu" role="menu" aria-label="Account">
+        <div className="acct-menu" role="menu" aria-label={t('Account')}>
           <div className="acct-menu-head">
             <span className="avatar" aria-hidden="true">
               {initial(shop.name)}
             </span>
             <span>
               <strong>{shop.name}</strong>
-              <span className="muted small">Your business account</span>
+              <span className="muted small">{t('Your business account')}</span>
             </span>
           </div>
           <Link role="menuitem" to="/account">
-            <UserIcon size={18} /> My account
-          </Link>
+            <UserIcon size={18} />{' '}{t('My account')}</Link>
           <Link role="menuitem" to="/deals">
-            <DealsIcon size={18} /> My Deals
-          </Link>
+            <DealsIcon size={18} />{' '}{t('My Deals')}</Link>
           <Link role="menuitem" to="/cart">
-            <CartIcon size={18} /> Cart{cartCount ? ` (${cartCount})` : ''}
+            <CartIcon size={18} />{' '}{t('Cart')}{cartCount ? ` (${cartCount})` : ''}
           </Link>
           <Link role="menuitem" to="/saved">
-            <HeartIcon size={18} /> Saved items{saved.length ? ` (${saved.length})` : ''}
+            <HeartIcon size={18} />{' '}{t('Saved items')}{saved.length ? ` (${saved.length})` : ''}
           </Link>
           <Link role="menuitem" to="/list">
-            <BoxIcon size={18} /> My listings
-          </Link>
+            <BoxIcon size={18} />{' '}{t('My listings')}</Link>
           <Link role="menuitem" to="/contact">
-            <MailIcon size={18} /> Contact us
-          </Link>
+            <MailIcon size={18} />{' '}{t('Contact us')}</Link>
+          <LanguageSwitch compact />
           <AccountSwitcher itemRole="menuitem" onDone={() => setOpen(false)} />
           <button
             type="button"
@@ -272,8 +286,7 @@ function AccountMenu() {
               await signOut();
             }}
           >
-            <LogoutIcon size={18} /> Sign out
-          </button>
+            <LogoutIcon size={18} />{' '}{t('Sign out')}</button>
         </div>
       )}
     </div>
@@ -301,8 +314,8 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   const extra: { to: string; label: string; Icon: typeof CartIcon; end?: boolean }[] = session
     ? [
-        { to: '/cart', label: `Cart${cartCount ? ` (${cartCount})` : ''}`, Icon: CartIcon },
-        { to: '/saved', label: `Saved items${saved.length ? ` (${saved.length})` : ''}`, Icon: HeartIcon },
+        { to: '/cart', label: `${t('Cart')}${cartCount ? ` (${cartCount})` : ''}`, Icon: CartIcon },
+        { to: '/saved', label: `${t('Saved items')}${saved.length ? ` (${saved.length})` : ''}`, Icon: HeartIcon },
         { to: '/account', label: 'My account', Icon: UserIcon },
       ]
     : [];
@@ -310,10 +323,10 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <div className={`drawer${open ? ' open' : ''}`} id="side-menu" inert={!open}>
       <div className="drawer-backdrop" onClick={onClose} />
-      <div className="drawer-panel" ref={panel} role="dialog" aria-modal="true" aria-label="Menu">
+      <div className="drawer-panel" ref={panel} role="dialog" aria-modal="true" aria-label={t('Menu')}>
         <div className="drawer-head">
           <Logo tagline={false} />
-          <button type="button" className="drawer-close" aria-label="Close menu" onClick={onClose}>
+          <button type="button" className="drawer-close" aria-label={t('Close menu')} onClick={onClose}>
             <CloseIcon size={20} />
           </button>
         </div>
@@ -323,24 +336,24 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
               {initial(shop.name)}
             </span>
             <span>
-              <span className="muted small">Signed in as</span>
+              <span className="muted small">{t('Signed in as')}</span>
               <strong>{shop.name}</strong>
             </span>
           </Link>
         )}
-        <nav aria-label="Menu" className="drawer-nav">
+        <nav aria-label={t('Menu')} className="drawer-nav">
           {[...MENU, ...extra].map((m) => (
             <NavLink key={m.to} to={m.to} end={m.end} onClick={onClose}>
               <m.Icon size={20} className="drawer-icon" />
-              {m.label}
+              {t(m.label)}
             </NavLink>
           ))}
           <NavLink to="/contact" onClick={onClose}>
             <MailIcon size={20} className="drawer-icon" />
-            Contact us
-          </NavLink>
+            {t('Contact us')}</NavLink>
         </nav>
         <div className="drawer-foot">
+          <LanguageSwitch />
           {session && <AccountSwitcher onDone={onClose} />}
           {session ? (
             <button
@@ -352,19 +365,16 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
                 await signOut();
               }}
             >
-              <LogoutIcon size={18} /> Sign out
-            </button>
+              <LogoutIcon size={18} />{' '}{t('Sign out')}</button>
           ) : (
             <>
               <Link className="btn btn-primary" to="/signup" onClick={onClose}>
-                Create account
-              </Link>
+                {t('Create account')}</Link>
               <Link className="btn btn-ghost" to="/signin" onClick={onClose}>
-                Sign in
-              </Link>
+                {t('Sign in')}</Link>
             </>
           )}
-          <p className="muted small">Payment happens offline at pickup.</p>
+          <p className="muted small">{t('Payment happens offline at pickup.')}</p>
         </div>
       </div>
     </div>
@@ -378,25 +388,26 @@ function Footer() {
       <div className="container footer-grid">
         <div className="footer-brand">
           <Logo />
-          <p className="muted small">Nearby shops buy, sell and swap extra stock. Pick it up the same day and pay the seller at pickup.</p>
+          <p className="muted small">{t('Nearby shops buy, sell and swap extra stock. Pick it up the same day and pay the seller at pickup.')}</p>
         </div>
-        <nav aria-label="Shop">
-          <h2>Shop</h2>
-          <Link to="/">Find Stock</Link>
-          <Link to="/list">List Extra Stock</Link>
-          <Link to="/ask">Request an Item</Link>
+        <nav aria-label={t('Shop')}>
+          <h2>{t('Shop')}</h2>
+          <Link to="/">{t('Find Stock')}</Link>
+          <Link to="/list">{t('List Extra Stock')}</Link>
+          <Link to="/ask">{t('Request an Item')}</Link>
         </nav>
-        <nav aria-label="Your account">
-          <h2>Your account</h2>
-          <Link to="/account">My account</Link>
-          <Link to="/deals">My Deals</Link>
-          <Link to="/cart">Cart</Link>
-          <Link to="/saved">Saved items</Link>
+        <nav aria-label={t('Your account')}>
+          <h2>{t('Your account')}</h2>
+          <Link to="/account">{t('My account')}</Link>
+          <Link to="/deals">{t('My Deals')}</Link>
+          <Link to="/cart">{t('Cart')}</Link>
+          <Link to="/saved">{t('Saved items')}</Link>
         </nav>
-        <nav aria-label="Help">
-          <h2>Help</h2>
-          <Link to="/contact">Contact us</Link>
-          <span className="muted small">Payment happens offline at pickup. StockLoop never takes money.</span>
+        <nav aria-label={t('Help')}>
+          <h2>{t('Help')}</h2>
+          <Link to="/contact">{t('Contact us')}</Link>
+          <span className="muted small">{t('Payment happens offline at pickup. StockLoop never takes money.')}</span>
+          <LanguageSwitch />
         </nav>
       </div>
       <div className="container footer-bottom muted small">© {year} StockLoop</div>
@@ -410,18 +421,18 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
   if (loading) return <Loading />;
   if (!session)
     return (
-      <Empty title="Sign in to continue.">
-        <p>You can browse stock without an account, but listing, asking and ordering need a shop account.</p>
+      <Empty title={t('Sign in to continue.')}>
+        <p>{t('You can browse stock without an account, but listing, asking and ordering need a shop account.')}</p>
         <p className="actions">
-          <Link className="btn btn-primary" to="/signup">Create account</Link>
-          <Link className="btn btn-ghost" to="/signin">Sign in</Link>
+          <Link className="btn btn-primary" to="/signup">{t('Create account')}</Link>
+          <Link className="btn btn-ghost" to="/signin">{t('Sign in')}</Link>
         </p>
       </Empty>
     );
   if (!shop)
     return (
-      <Empty title="Create your StockLoop account first.">
-        <Link className="btn btn-primary" to="/setup">Create account</Link>
+      <Empty title={t('Create your StockLoop account first.')}>
+        <Link className="btn btn-primary" to="/setup">{t('Create account')}</Link>
       </Empty>
     );
   return <>{children(shop)}</>;
@@ -430,13 +441,12 @@ function NeedShop({ children }: { children: (shop: Shop) => ReactNode }) {
 function NotConfigured() {
   return (
     <main className="container narrow">
-      <h1>StockLoop is not connected yet</h1>
+      <h1>{t('StockLoop is not connected yet')}</h1>
       <p>
-        Create a file named <code>.env.local</code> in the project folder (copy <code>.env.example</code>) and set{' '}
-        <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> from your Supabase project's API settings. Then
-        restart <code>npm run dev</code>.
+        {t('Create a file named')}{' '}<code>.env.local</code>{' '}{t('in the project folder (copy')}{' '}<code>.env.example</code>{t(') and set')}{' '}
+        <code>VITE_SUPABASE_URL</code>{' '}{t('and')}{' '}<code>VITE_SUPABASE_PUBLISHABLE_KEY</code>{' '}{t('from your Supabase project\'s API settings. Then restart')}{' '}<code>npm run dev</code>.
       </p>
-      <p>Only use the publishable key. Never put a secret or service_role key in this app.</p>
+      <p>{t('Only use the publishable key. Never put a secret or service_role key in this app.')}</p>
     </main>
   );
 }

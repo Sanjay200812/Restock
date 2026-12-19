@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { getMyProfile, sendSupportMessage, type SupportTopic } from '../lib/api';
@@ -69,8 +70,8 @@ export default function Contact() {
   return (
     <section className="page" aria-labelledby="contact-title">
       <header className="page-head">
-        <h1 id="contact-title">Contact us</h1>
-        <p className="lead">Tell us what you need help with. We reply by email, usually within one working day.</p>
+        <h1 id="contact-title">{t('Contact us')}</h1>
+        <p className="lead">{t('Tell us what you need help with. We reply by email, usually within one working day.')}</p>
       </header>
       <div className="contact-grid">
         <div className="panel rise">
@@ -79,12 +80,11 @@ export default function Contact() {
               <span className="sent-icon" aria-hidden="true">
                 <CheckIcon size={28} />
               </span>
-              <h2>Message sent</h2>
-              <p className="muted">Thanks, {v.name.trim().split(' ')[0]}. We will reply to {v.email.trim()}.</p>
+              <h2>{t('Message sent')}</h2>
+              <p className="muted">{t('Thanks,')}{' '}{v.name.trim().split(' ')[0]}{t('. We will reply to')}{' '}{v.email.trim()}.</p>
               <div className="stack-actions">
                 <Link className="btn btn-primary" to="/">
-                  Back to Find Stock
-                </Link>
+                  {t('Back to Find Stock')}</Link>
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -93,34 +93,33 @@ export default function Contact() {
                     setV((x) => ({ ...x, topic: '', message: '' }));
                   }}
                 >
-                  Send another message
-                </button>
+                  {t('Send another message')}</button>
               </div>
             </div>
           ) : (
-            <form onSubmit={submit} noValidate aria-label="Contact form">
+            <form onSubmit={submit} noValidate aria-label={t('Contact form')}>
               <div className="form-grid">
-                <Field label="Your name" htmlFor="ct-name" error={errors.name}>
+                <Field label={t('Your name')} htmlFor="ct-name" error={errors.name}>
                   <input id="ct-name" autoComplete="name" value={v.name} onChange={(e) => set('name', e.target.value)} />
                 </Field>
-                <Field label="Email" htmlFor="ct-email" error={errors.email}>
+                <Field label={t('Email')} htmlFor="ct-email" error={errors.email}>
                   <input id="ct-email" type="email" autoComplete="email" value={v.email} onChange={(e) => set('email', e.target.value)} />
                 </Field>
-                <Field label="Mobile (optional)" htmlFor="ct-phone" error={errors.phone}>
+                <Field label={t('Mobile (optional)')} htmlFor="ct-phone" error={errors.phone}>
                   <input id="ct-phone" inputMode="tel" autoComplete="tel-national" value={v.phone} onChange={(e) => set('phone', e.target.value)} />
                 </Field>
-                <Field label="What is it about?" htmlFor="ct-topic" error={errors.topic}>
+                <Field label={t('What is it about?')} htmlFor="ct-topic" error={errors.topic}>
                   <select id="ct-topic" value={v.topic} onChange={(e) => set('topic', e.target.value)}>
-                    <option value="">Choose…</option>
-                    {TOPICS.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
+                    <option value="">{t('Choose…')}</option>
+                    {TOPICS.map((x) => (
+                      <option key={x.value} value={x.value}>
+                        {t(x.label)}
                       </option>
                     ))}
                   </select>
                 </Field>
                 <div className="span-all">
-                  <Field label="Message" htmlFor="ct-message" error={errors.message} hint={`${v.message.trim().length} / 2000`}>
+                  <Field label={t('Message')} htmlFor="ct-message" error={errors.message} hint={`${v.message.trim().length} / 2000`}>
                     <textarea id="ct-message" rows={5} maxLength={2000} value={v.message} onChange={(e) => set('message', e.target.value)} />
                   </Field>
                 </div>
@@ -128,14 +127,14 @@ export default function Contact() {
               <ErrorNote>{error}</ErrorNote>
               <div className="form-actions">
                 <button type="submit" className="btn btn-primary" disabled={sending}>
-                  {sending ? 'Sending…' : 'Send message'}
+                  {sending ? t('Sending…') : t('Send message')}
                 </button>
               </div>
             </form>
           )}
         </div>
         <section className="faq" aria-labelledby="faq-title">
-          <h2 id="faq-title">Common questions</h2>
+          <h2 id="faq-title">{t('Common questions')}</h2>
           {FAQ.map(([q, a]) => (
             <details key={q} className="faq-item">
               <summary>{q}</summary>

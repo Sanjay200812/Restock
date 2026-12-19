@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getCartListings, placeOrder, type ListingWithShop } from '../lib/api';
@@ -70,21 +71,19 @@ export default function Cart({ shop }: { shop: Shop }) {
   return (
     <section className="page" aria-labelledby="cart-title">
       <header className="page-head">
-        <h1 id="cart-title">Your cart</h1>
-        <p className="lead">Ordering as {shop.name}. Each store accepts or declines your request; pay each store at pickup.</p>
+        <h1 id="cart-title">{t('Your cart')}</h1>
+        <p className="lead">{t('Ordering as')}{' '}{shop.name}{t('. Each store accepts or declines your request; pay each store at pickup.')}</p>
       </header>
 
       {result && result.ok.length > 0 && (
         <SuccessNote>
-          {result.ok.length === 1 ? 'Request sent.' : `${result.ok.length} requests sent.`} Wait for the seller to accept; nothing is held until they do. Follow them in{' '}
-          <Link to="/deals">My Deals</Link>.
+          {result.ok.length === 1 ? t('Request sent.') : t('{n} requests sent.', { n: result.ok.length })}{' '}{t('Wait for the seller to accept; nothing is held until they do. Follow them in')}{' '}
+          <Link to="/deals">{t('My Deals')}</Link>.
         </SuccessNote>
       )}
       {result && result.stuck.length > 0 && (
         <ErrorNote>
-          Already sent, but still saved in your cart: {result.stuck.join(', ')}. Don't send {result.stuck.length === 1 ? 'it' : 'them'} again; remove from the cart
-          later.
-        </ErrorNote>
+          {t('Already sent, but still saved in your cart:')}{' '}{result.stuck.join(', ')}{t('. Don\'t send')}{' '}{result.stuck.length === 1 ? 'it' : 'them'}{' '}{t('again; remove from the cart later.')}</ErrorNote>
       )}
       {result?.failed.map((f) => (
         <ErrorNote key={f.name}>
@@ -101,17 +100,16 @@ export default function Cart({ shop }: { shop: Shop }) {
           <span className="empty-icon" aria-hidden="true">
             <CartIcon size={28} />
           </span>
-          <p className="empty-title">Your cart is empty</p>
-          <p className="muted">Browse stores in your area and add the stock you need.</p>
+          <p className="empty-title">{t('Your cart is empty')}</p>
+          <p className="muted">{t('Browse stores in your area and add the stock you need.')}</p>
           <Link className="btn btn-primary" to="/">
-            Find Stock
-          </Link>
+            {t('Find Stock')}</Link>
         </div>
       ) : (
         <div className="cart-layout">
           <div className="cart-groups">
             {groups.map(([shopId, g]) => (
-              <section key={shopId} className="panel cart-group rise" aria-label={`Items from ${g.shopName}`}>
+              <section key={shopId} className="panel cart-group rise" aria-label={t('Items from {shop}', { shop: g.shopName })}>
                 <h2 className="panel-title">{g.shopName}</h2>
                 <ul className="cart-lines">
                   {g.lines.map(({ l, qty }) => {
@@ -122,19 +120,19 @@ export default function Cart({ shop }: { shop: Shop }) {
                         <div className="cart-info">
                           <strong>{l.name}</strong>
                           <span className="muted small">
-                            {formatRupees(l.price_per_unit)} per {l.unit} · {l.pickup_window}
+                            {formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}{l.unit} · {l.pickup_window}
                           </span>
-                          {gone && <span className="warn small">No longer listed. Remove it.</span>}
-                          {tooMany && <span className="warn small">Only {plural(l.quantity_available, l.unit)} left.</span>}
+                          {gone && <span className="warn small">{t('No longer listed. Remove it.')}</span>}
+                          {tooMany && <span className="warn small">{t('Only')}{' '}{plural(l.quantity_available, l.unit)}{' '}{t('left.')}</span>}
                         </div>
-                        <div className="stepper" role="group" aria-label={`Quantity of ${l.name}`}>
-                          <button type="button" aria-label="One less" onClick={() => void setQuantity(l.id, qty - 1)} disabled={placing}>
+                        <div className="stepper" role="group" aria-label={t('Quantity of {item}', { item: l.name })}>
+                          <button type="button" aria-label={t('One less')} onClick={() => void setQuantity(l.id, qty - 1)} disabled={placing}>
                             <MinusIcon size={16} />
                           </button>
                           <span aria-live="polite">{qty}</span>
                           <button
                             type="button"
-                            aria-label="One more"
+                            aria-label={t('One more')}
                             onClick={() => void setQuantity(l.id, qty + 1)}
                             disabled={placing || gone || qty >= l.quantity_available}
                           >
@@ -153,29 +151,29 @@ export default function Cart({ shop }: { shop: Shop }) {
             ))}
           </div>
           <aside className="panel cart-summary">
-            <h2 className="panel-title">Summary</h2>
+            <h2 className="panel-title">{t('Summary')}</h2>
             <dl className="sum-rows">
               <div>
-                <dt>Items</dt>
+                <dt>{t('Items')}</dt>
                 <dd>{lines.length}</dd>
               </div>
               <div>
-                <dt>Stores</dt>
+                <dt>{t('Stores')}</dt>
                 <dd>{groups.length}</dd>
               </div>
               <div className="sum-total">
-                <dt>Total to pay at pickup</dt>
+                <dt>{t('Total to pay at pickup')}</dt>
                 <dd data-testid="cart-total">{formatRupees(total)}</dd>
               </div>
             </dl>
             <label className="field" htmlFor="cart-note">
-              <span className="field-label">Note for the sellers (optional)</span>
-              <textarea id="cart-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. I will come after 5 pm" />
+              <span className="field-label">{t('Note for the sellers (optional)')}</span>
+              <textarea id="cart-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('e.g. I will come after 5 pm')} />
             </label>
             <button type="button" className="btn btn-primary btn-block" onClick={() => void placeAll()} disabled={placing || unavailable.length > 0}>
-              {placing ? 'Sending requests…' : lines.length === 1 ? 'Send request' : `Send ${lines.length} requests`}
+              {placing ? t('Sending requests…') : lines.length === 1 ? t('Send request') : `Send ${lines.length} requests`}
             </button>
-            <p className="muted small">StockLoop never takes payment. You pay each store in cash or UPI when you pick up.</p>
+            <p className="muted small">{t('StockLoop never takes payment. You pay each store in cash or UPI when you pick up.')}</p>
           </aside>
         </div>
       )}

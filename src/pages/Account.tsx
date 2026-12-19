@@ -1,3 +1,5 @@
+import { LanguageSwitch } from '../components/Language';
+import { t } from '../lib/i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getMyAccount, updateMyAccount, type AccountUpdate } from '../lib/api';
@@ -78,72 +80,71 @@ export default function Account({ shop }: { shop: Shop }) {
           {name.trim().charAt(0).toUpperCase()}
         </span>
         <div>
-          <p className="muted small">Hello,</p>
-          <h1 id="account-title">{account.data?.profile?.full_name || 'My account'}</h1>
+          <p className="muted small">{t('Hello,')}</p>
+          <h1 id="account-title">{account.data?.profile?.full_name || t('My account')}</h1>
           <p className="muted">{shop.name}</p>
         </div>
       </header>
 
-      <nav className="quick-links" aria-label="Account shortcuts">
+      <nav className="quick-links" aria-label={t('Account shortcuts')}>
         <Link to="/deals" className="quick">
           <DealsIcon />
-          <span>My Deals</span>
+          <span>{t('My Deals')}</span>
         </Link>
         <Link to="/cart" className="quick">
           <CartIcon />
-          <span>Cart{cartCount ? ` (${cartCount})` : ''}</span>
+          <span>{t('Cart')}{cartCount ? ` (${cartCount})` : ''}</span>
         </Link>
         <Link to="/saved" className="quick">
           <HeartIcon />
-          <span>Saved{saved.length ? ` (${saved.length})` : ''}</span>
+          <span>{t('Saved')}{saved.length ? ` (${saved.length})` : ''}</span>
         </Link>
         <Link to="/list" className="quick">
           <ListIcon />
-          <span>My listings</span>
+          <span>{t('My listings')}</span>
         </Link>
       </nav>
 
       <div className="account-grid">
         <form className="panel" onSubmit={save} noValidate aria-labelledby="details-title">
           <h2 id="details-title" className="panel-title">
-            <UserIcon size={18} /> Your details
-          </h2>
+            <UserIcon size={18} />{' '}{t('Your details')}</h2>
           {account.loading || !v ? (
             <Loading />
           ) : (
             <>
               <div className="form-grid">
-                <Field label="Full name" htmlFor="ac-name" error={errors.fullName}>
+                <Field label={t('Full name')} htmlFor="ac-name" error={errors.fullName}>
                   <input id="ac-name" autoComplete="name" value={v.fullName} onChange={(e) => set('fullName', e.target.value)} />
                 </Field>
-                <Field label="Business name" htmlFor="ac-shop" error={errors.shopName}>
+                <Field label={t('Business name')} htmlFor="ac-shop" error={errors.shopName}>
                   <input id="ac-shop" autoComplete="organization" value={v.shopName} onChange={(e) => set('shopName', e.target.value)} />
                 </Field>
-                <Field label="Type of business" htmlFor="ac-type">
+                <Field label={t('Type of business')} htmlFor="ac-type">
                   <select id="ac-type" value={v.businessType} onChange={(e) => set('businessType', e.target.value)}>
-                    {BUSINESS_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
+                    {BUSINESS_TYPES.map((x) => (
+                      <option key={x.value} value={x.value}>
+                        {t(x.label)}
                       </option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Shop phone for pickups" htmlFor="ac-phone" error={errors.shopPhone} hint="Shown only to shops you have an open deal with.">
+                <Field label={t('Shop phone for pickups')} htmlFor="ac-phone" error={errors.shopPhone} hint={t('Shown only to shops you have an open deal with.')}>
                   <input id="ac-phone" inputMode="tel" autoComplete="tel-national" value={v.shopPhone} onChange={(e) => set('shopPhone', e.target.value)} />
                 </Field>
                 <div className="span-all">
-                  <Field label="Full shop address" htmlFor="ac-address" error={errors.pickupAddress}>
+                  <Field label={t('Full shop address')} htmlFor="ac-address" error={errors.pickupAddress}>
                     <textarea id="ac-address" rows={2} value={v.pickupAddress} onChange={(e) => set('pickupAddress', e.target.value)} />
                   </Field>
                 </div>
-                <Field label="GSTIN (optional)" htmlFor="ac-gstin" error={errors.gstin}>
+                <Field label={t('GSTIN (optional)')} htmlFor="ac-gstin" error={errors.gstin}>
                   <input id="ac-gstin" value={v.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} />
                 </Field>
               </div>
               <ErrorNote>{error}</ErrorNote>
               <div className="form-actions">
                 <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : 'Save changes'}
+                  {saving ? t('Saving…') : t('Save changes')}
                 </button>
               </div>
             </>
@@ -151,47 +152,50 @@ export default function Account({ shop }: { shop: Shop }) {
         </form>
 
         <div className="side-col">
+          <section className="panel" aria-labelledby="lang-title">
+            <h2 id="lang-title" className="panel-title">
+              {t('Language')}
+            </h2>
+            <p className="muted small">{t('StockLoop shows in this language on this phone or computer, and on your account.')}</p>
+            <LanguageSwitch compact />
+          </section>
           <section className="panel" aria-labelledby="signin-title">
             <h2 id="signin-title" className="panel-title">
-              <ShieldIcon size={18} /> Sign-in and security
-            </h2>
+              <ShieldIcon size={18} />{' '}{t('Sign-in and security')}</h2>
             <dl className="info-rows">
               <div>
-                <dt>Email</dt>
+                <dt>{t('Email')}</dt>
                 <dd>{email || '—'}</dd>
               </div>
               <div>
-                <dt>Mobile</dt>
+                <dt>{t('Mobile')}</dt>
                 <dd>
                   {phone ? formatMobile(phone) : '—'}{' '}
-                  <span className={`pill ${phoneVerified ? 'pill-ok' : 'pill-warn'}`}>{phoneVerified ? 'Verified' : 'Not verified'}</span>
+                  <span className={`pill ${phoneVerified ? 'pill-ok' : 'pill-warn'}`}>{phoneVerified ? t('Verified') : t('Not verified')}</span>
                 </dd>
               </div>
               <div>
-                <dt>Sign-in methods</dt>
+                <dt>{t('Sign-in methods')}</dt>
                 <dd>{[hasPassword && 'Email and password', google && 'Google', phoneVerified && 'Mobile code'].filter(Boolean).join(', ') || '—'}</dd>
               </div>
             </dl>
             <div className="stack-actions">
               {!phoneVerified && phone && (
                 <Link className="btn btn-ghost btn-small" to="/verify-mobile">
-                  Verify mobile number
-                </Link>
+                  {t('Verify mobile number')}</Link>
               )}
               <Link className="btn btn-ghost btn-small" to="/forgot-password">
-                {hasPassword ? 'Change password' : 'Set a password'}
+                {hasPassword ? t('Change password') : t('Set a password')}
               </Link>
             </div>
           </section>
 
           <section className="panel" aria-labelledby="help-title">
             <h2 id="help-title" className="panel-title">
-              <MailIcon size={18} /> Help
-            </h2>
-            <p className="muted small">Questions about an order, your account or a listing? Send us a message.</p>
+              <MailIcon size={18} />{' '}{t('Help')}</h2>
+            <p className="muted small">{t('Questions about an order, your account or a listing? Send us a message.')}</p>
             <Link className="btn btn-ghost btn-small" to="/contact">
-              Contact us
-            </Link>
+              {t('Contact us')}</Link>
           </section>
 
           <button
@@ -203,8 +207,7 @@ export default function Account({ shop }: { shop: Shop }) {
             }}
           >
             <LogoutIcon size={18} />
-            Sign out
-          </button>
+            {t('Sign out')}</button>
         </div>
       </div>
     </section>

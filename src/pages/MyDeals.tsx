@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { dealAction, getContacts, getMyDeals, getPickupCode, markPickedUp, type DealAction } from '../lib/api';
@@ -38,7 +39,7 @@ export default function MyDeals({ shop }: { shop: Shop }) {
   const tabs: Tab[] = ['incoming', 'outgoing', 'ready', 'past'];
 
   async function act(d: Deal, action: Action, confirmText: string | null, doneText: string, code = '') {
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !window.confirm(t(confirmText))) return;
     setBusyId(d.id);
     setError(null);
     setMessage(null);
@@ -58,38 +59,37 @@ export default function MyDeals({ shop }: { shop: Shop }) {
 
   return (
     <section aria-labelledby="deals-title">
-      <h1 id="deals-title">My Deals</h1>
+      <h1 id="deals-title">{t('My Deals')}</h1>
       <p className="lead">
-        Orders and swaps for <strong>{shop.name}</strong>. Each deal goes: Waiting for Seller → Held for Pickup → Picked Up.
-      </p>
+        {t('Orders and swaps for')}{' '}<strong>{shop.name}</strong>{t('. Each deal goes: Waiting for Seller → Held for Pickup → Picked Up.')}</p>
 
       <div className="summary">
         <div className="summary-box">
-          <span className="summary-label">Completed sales</span>
+          <span className="summary-label">{t('Completed sales')}</span>
           <span className="summary-value" data-testid="completed-sales">{formatRupees(groups.completedSalesTotal)}</span>
-          <span className="summary-sub">{plural(groups.completedSales.length, 'order')} picked up and paid at pickup</span>
+          <span className="summary-sub">{plural(groups.completedSales.length, 'order')}{' '}{t('picked up and paid at pickup')}</span>
         </div>
         <div className="summary-box">
-          <span className="summary-label">Pending (not sales yet)</span>
+          <span className="summary-label">{t('Pending (not sales yet)')}</span>
           <span className="summary-value">{groups.incoming.length + groups.outgoing.length + groups.ready.length}</span>
-          <span className="summary-sub">orders and swaps still open</span>
+          <span className="summary-sub">{t('orders and swaps still open')}</span>
         </div>
       </div>
 
-      <div className="tabs" role="tablist" aria-label="Deal lists">
-        {tabs.map((t) => (
+      <div className="tabs" role="tablist" aria-label={t('Deal lists')}>
+        {tabs.map((x) => (
           <button
-            key={t}
+            key={x}
             type="button"
             role="tab"
-            id={`tab-${t}`}
-            aria-selected={tab === t}
+            id={`tab-${x}`}
+            aria-selected={tab === x}
             aria-controls="deals-panel"
-            className={`tab${tab === t ? ' tab-active' : ''}`}
-            onClick={() => setParams({ tab: t })}
+            className={`tab${tab === x ? ' tab-active' : ''}`}
+            onClick={() => setParams({ tab: x })}
           >
-            {tabLabels[t]} <span className="count">({groups[t].length})</span>
-            {t === 'incoming' && groups.incoming.length > 0 && <span className="sr-only"> — needs your action</span>}
+            {t(tabLabels[x])} <span className="count">({groups[x].length})</span>
+            {x === 'incoming' && groups.incoming.length > 0 && <span className="sr-only">{' '}{t('— needs your action')}</span>}
           </button>
         ))}
       </div>
@@ -105,13 +105,13 @@ export default function MyDeals({ shop }: { shop: Shop }) {
           <>
             {tab === 'past' && groups.completedSales.length > 0 && (
               <>
-                <h2>Completed sales</h2>
+                <h2>{t('Completed sales')}</h2>
                 <ul className="item-list">
                   {groups.completedSales.map((d) => (
                     <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} contacts={contacts.data ?? {}} />
                   ))}
                 </ul>
-                {list.length > groups.completedSales.length && <h2>Other past deals</h2>}
+                {list.length > groups.completedSales.length && <h2>{t('Other past deals')}</h2>}
               </>
             )}
             <ul className="item-list">
@@ -130,22 +130,21 @@ function EmptyTab({ tab }: { tab: Tab }) {
   switch (tab) {
     case 'incoming':
       return (
-        <Empty title="No orders waiting for you.">
-          <p>When another shop orders your stock, it shows up here for you to accept or decline.</p>
+        <Empty title={t('No orders waiting for you.')}>
+          <p>{t('When another shop orders your stock, it shows up here for you to accept or decline.')}</p>
         </Empty>
       );
     case 'outgoing':
       return (
-        <Empty title="You haven't sent any orders that are waiting.">
+        <Empty title={t('You haven\'t sent any orders that are waiting.')}>
           <p>
-            <Link to="/">Find stock</Link> from nearby shops and order it for pickup.
-          </p>
+            <Link to="/">{t('Find stock')}</Link>{' '}{t('from nearby shops and order it for pickup.')}</p>
         </Empty>
       );
     case 'ready':
-      return <Empty title="Nothing is held for pickup right now." />;
+      return <Empty title={t('Nothing is held for pickup right now.')} />;
     case 'past':
-      return <Empty title="No finished or cancelled deals yet." />;
+      return <Empty title={t('No finished or cancelled deals yet.')} />;
   }
 }
 
@@ -176,23 +175,23 @@ function DealCard({
     <li className="card deal" data-testid="deal">
       <div className="row-between">
         <h3>
-          {d.kind === 'swap' ? 'Swap: ' : ''}
+          {d.kind === 'swap' ? t('Swap: ') : ''}
           {d.item_name}
         </h3>
         <StatusBadge status={d.status} />
       </div>
       <p className="muted">
-        {role === 'seller' ? `${buyer} → your shop` : `Your shop → ${seller}`} · {d.kind === 'swap' ? 'Swap' : 'Order'} placed{' '}
+        {role === 'seller' ? t('{shop} → your shop', { shop: buyer }) : t('Your shop → {shop}', { shop: seller })} · {d.kind === 'swap' ? t('Swap') : t('Order')}{' '}{t('placed')}{' '}
         {formatDateTime(d.created_at)}
       </p>
       <StatusSteps status={d.status} />
       <dl className="facts">
         <div>
-          <dt>Item</dt>
+          <dt>{t('Item')}</dt>
           <dd>{d.item_name}</dd>
         </div>
         <div>
-          <dt>Quantity</dt>
+          <dt>{t('Quantity')}</dt>
           <dd data-testid="deal-qty">
             <strong>{plural(d.quantity, d.unit)}</strong>
           </dd>
@@ -200,11 +199,11 @@ function DealCard({
         {d.kind === 'order' ? (
           <>
             <div>
-              <dt>Price</dt>
-              <dd>{formatRupees(d.unit_price)} per {d.unit}</dd>
+              <dt>{t('Price')}</dt>
+              <dd>{formatRupees(d.unit_price)}{' '}{t('per')}{' '}{d.unit}</dd>
             </div>
             <div>
-              <dt>Total (paid at pickup)</dt>
+              <dt>{t('Total (paid at pickup)')}</dt>
               <dd>
                 <strong>{formatRupees(d.total_price)}</strong>
               </dd>
@@ -212,14 +211,13 @@ function DealCard({
           </>
         ) : (
           <div>
-            <dt>{role === 'seller' ? `In exchange, ${buyer} gives` : 'In exchange, you give'}</dt>
+            <dt>{role === 'seller' ? `In exchange, ${buyer} gives` : t('In exchange, you give')}</dt>
             <dd>
-              <strong>{plural(d.offered_quantity ?? 0, d.offered_unit ?? '')}</strong> of {d.offered_item_name} (no money)
-            </dd>
+              <strong>{plural(d.offered_quantity ?? 0, d.offered_unit ?? '')}</strong>{' '}{t('of')}{' '}{d.offered_item_name}{' '}{t('(no money)')}</dd>
           </div>
         )}
         <div>
-          <dt>Pickup at</dt>
+          <dt>{t('Pickup at')}</dt>
           <dd>
             {seller} · {d.pickup_window}
             {sellerContact && (
@@ -231,7 +229,7 @@ function DealCard({
           </dd>
         </div>
         <div>
-          <dt>{role === 'seller' ? 'Buyer' : 'Seller'}</dt>
+          <dt>{role === 'seller' ? t('Buyer') : t('Seller')}</dt>
           <dd className="contact">
             {other}
             {otherContact && (
@@ -244,20 +242,20 @@ function DealCard({
         </div>
         {d.buyer_note && (
           <div>
-            <dt>Note from buyer</dt>
+            <dt>{t('Note from buyer')}</dt>
             <dd>{d.buyer_note}</dd>
           </div>
         )}
         {d.status === 'cancelled' && (
           <div>
-            <dt>Why</dt>
-            <dd>{cancelReasonLabel(d.cancel_reason)}</dd>
+            <dt>{t('Why')}</dt>
+            <dd>{t(cancelReasonLabel(d.cancel_reason))}</dd>
           </div>
         )}
       </dl>
       <p className={`next next-${step.actor}`} data-testid="next-step">
         <span aria-hidden="true">{step.actor === 'you' ? '👉 ' : step.actor === 'other' ? '⏳ ' : ''}</span>
-        <strong>{step.actor === 'you' ? 'Next: you. ' : step.actor === 'other' ? `Next: ${other}. ` : ''}</strong>
+        <strong>{step.actor === 'you' ? t('Next: you. ') : step.actor === 'other' ? `Next: ${other}. ` : ''}</strong>
         {step.text}
       </p>
       {d.status === 'held' && role === 'buyer' && <BuyerPickupCode dealId={d.id} />}
@@ -268,18 +266,16 @@ function DealCard({
               type="button"
               className="btn btn-primary"
               disabled={busy}
-              onClick={() => act(d, 'accept_deal', null, `Accepted. ${what} is now held for ${buyer}.`)}
+              onClick={() => act(d, 'accept_deal', null, t('Accepted. {what} is now kept for {shop}.', { what, shop: buyer }))}
             >
-              Accept and hold stock
-            </button>
+              {t('Accept and hold stock')}</button>
             <button
               type="button"
               className="btn btn-danger"
               disabled={busy}
               onClick={() => act(d, 'decline_deal', `Decline ${buyer}'s ${d.kind} for ${what}?`, 'Declined.')}
             >
-              Decline
-            </button>
+              {t('Decline')}</button>
           </>
         )}
         {d.status === 'held' && role === 'seller' && (
@@ -289,7 +285,7 @@ function DealCard({
               act(
                 d,
                 'mark_picked_up',
-                `Confirm ${buyer} has collected ${what}${d.kind === 'order' ? ` and paid ${formatRupees(d.total_price)}` : ''}?`,
+                d.kind === 'order' ? t('Confirm {shop} has collected {what} and paid {total}?', { shop: buyer, what, total: formatRupees(d.total_price) }) : t('Confirm {shop} has collected {what}?', { shop: buyer, what }),
                 'Marked as picked up.',
                 code,
               )
@@ -305,12 +301,12 @@ function DealCard({
               act(
                 d,
                 'cancel_deal',
-                `Cancel this ${d.kind}?${d.status === 'held' ? ' The held stock will be released.' : ''}`,
+                t(d.kind === 'swap' ? 'Cancel this swap?' : 'Cancel this order?') + (d.status === 'held' ? ' ' + t('The kept stock will be released.') : ''),
                 'Cancelled.',
               )
             }
           >
-            Cancel {d.kind}
+            {t('Cancel')}{' '}{d.kind}
           </button>
         )}
       </div>
@@ -324,9 +320,9 @@ function BuyerPickupCode({ dealId }: { dealId: string }) {
   if (code.loading || !code.data) return null;
   return (
     <div className="pickup-code" data-testid="pickup-code">
-      <span>Pickup code</span>
+      <span>{t('Pickup code')}</span>
       <strong>{code.data}</strong>
-      <small>Tell this code to the seller when you collect. It is also in your order email.</small>
+      <small>{t('Tell this code to the seller when you collect. It is also in your order email.')}</small>
     </div>
   );
 }
@@ -342,7 +338,7 @@ function PickupCodeForm({ busy, onSubmit }: { busy: boolean; onSubmit: (code: st
         if (ok) onSubmit(code);
       }}
     >
-      <label htmlFor="pickup-code-input">Buyer's pickup code</label>
+      <label htmlFor="pickup-code-input">{t('Buyer\'s pickup code')}</label>
       <div className="pickup-form-row">
         <input
           id="pickup-code-input"
@@ -350,13 +346,12 @@ function PickupCodeForm({ busy, onSubmit }: { busy: boolean; onSubmit: (code: st
           autoComplete="one-time-code"
           pattern="[0-9]{4}"
           maxLength={4}
-          placeholder="4 digits"
+          placeholder={t('4 digits')}
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
         />
         <button type="submit" className="btn btn-primary" disabled={busy || !ok}>
-          Mark picked up
-        </button>
+          {t('Mark picked up')}</button>
       </div>
     </form>
   );

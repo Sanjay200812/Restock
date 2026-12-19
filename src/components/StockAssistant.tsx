@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useBasket } from '../lib/basket';
@@ -25,8 +26,7 @@ export function StockAssistant(props: Props) {
     <>
       <button type="button" className="btn btn-ghost stock-ai-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <SparkIcon size={18} />
-        Ask AI
-      </button>
+        {t('Ask AI')}</button>
       {open && <StockAssistantDialog {...props} onClose={() => setOpen(false)} />}
     </>
   );
@@ -81,24 +81,23 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
   return (
     <>
       {open && (
-        <Modal title="Ask AI" onClose={close}>
+        <Modal title={t('Ask AI')} onClose={close}>
           {
             <form className="stock-ai-form" onSubmit={submit}>
               <p>
-                Find stock in <strong>{areaName}</strong>. Ask in English or Telugu.
-              </p>
-              <label htmlFor="stock-ai-question">What do you need?</label>
+                {t('Find stock in')}{' '}<strong>{areaName}</strong>{t('. Ask in English or Telugu.')}</p>
+              <label htmlFor="stock-ai-question">{t('What do you need?')}</label>
               <input
                 id="stock-ai-question"
                 ref={input}
                 value={question}
                 maxLength={300}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="e.g. I need 8 packs of takeaway boxes"
+                placeholder={t('e.g. I need 8 packs of takeaway boxes')}
                 autoComplete="off"
               />
               {!result && !pending && (
-                <div className="ai-chips" aria-label="Examples">
+                <div className="ai-chips" aria-label={t('Examples')}>
                   {EXAMPLES.map((ex) => (
                     <button
                       key={ex}
@@ -115,25 +114,23 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
               )}
               <button className="btn btn-primary" disabled={pending || !question.trim()}>
                 <SparkIcon size={18} />
-                {pending ? 'Checking stock…' : 'Find stock'}
+                {pending ? t('Checking stock…') : t('Find stock')}
               </button>
-              <small>StockLoop AI reads only your question. Don’t include phone numbers or other private details.</small>
+              <small>{t('StockLoop AI reads only your question. Don’t include phone numbers or other private details.')}</small>
               <div aria-live="polite">
                 {error && <p className="note note-error">{error}</p>}
                 {result &&
                   (!result.intent.query ? (
-                    <p className="note">Tell me the item you need, and how much. For example “5 litres sunflower oil”.</p>
+                    <p className="note">{t('Tell me the item you need, and how much. For example “5 litres sunflower oil”.')}</p>
                   ) : result.rows.length === 0 ? (
                     <p className="note">
-                      No store in {areaName} has {result.intent.quantity > 1 ? `${result.intent.quantity} ${result.intent.unit || ''} of ` : ''}“{result.intent.query}” right now. Try
-                      another word or a smaller quantity, or post it in <Link to="/ask">Request an Item</Link>.
+                      {t('No store in')}{' '}{areaName}{' '}{t('has')}{' '}{result.intent.quantity > 1 ? `${result.intent.quantity} ${result.intent.unit || ''} of ` : ''}“{result.intent.query}{t('” right now. Try another word or a smaller quantity, or post it in')}{' '}<Link to="/ask">{t('Request an Item')}</Link>.
                     </p>
                   ) : (
                     <>
                       <p>
-                        {plural(result.rows.length, 'match')} for <strong>{result.intent.query}</strong>
-                        {result.intent.quantity > 1 ? ` (${result.intent.quantity}${result.intent.unit ? ` ${result.intent.unit}` : ''})` : ''}. Cheapest first.
-                      </p>
+                        {plural(result.rows.length, 'match')}{' '}{t('for')}{' '}<strong>{result.intent.query}</strong>
+                        {result.intent.quantity > 1 ? ` (${result.intent.quantity}${result.intent.unit ? ` ${result.intent.unit}` : ''})` : ''}{t('. Cheapest first.')}</p>
                       <ul className="stock-ai-results">
                         {result.rows.map((row, i) => {
                           const shopName = (Array.isArray(row.shops) ? row.shops[0]?.name : row.shops?.name) ?? 'Store';
@@ -142,13 +139,11 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                             <li key={row.id} style={{ animationDelay: `${i * 50}ms` }}>
                               <strong>{row.name}</strong>
                               <span>
-                                {shopName} · {formatRupees(Number(row.price_per_unit))} per {row.unit} · {plural(Number(row.quantity_available), row.unit)} available
-                              </span>
+                                {shopName} · {formatRupees(Number(row.price_per_unit))}{' '}{t('per')}{' '}{row.unit} · {plural(Number(row.quantity_available), row.unit)}{' '}{t('available')}</span>
                               <div className="stack-actions">
                                 {!signedIn && (
                                   <Link className="btn btn-secondary btn-small" to="/signin" onClick={close}>
-                                    Sign in to order
-                                  </Link>
+                                    {t('Sign in to order')}</Link>
                                 )}
                                 {!own && shop && (
                                   <button
@@ -157,8 +152,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                                     onClick={() => void basket.addToCart(row.id, row.name, Math.min(result.intent.quantity, Number(row.quantity_available)))}
                                   >
                                     <CartIcon size={16} />
-                                    Add {result.intent.quantity > 1 ? result.intent.quantity : ''} to cart
-                                  </button>
+                                    {t('Add')}{' '}{result.intent.quantity > 1 ? result.intent.quantity : ''}{' '}{t('to cart')}</button>
                                 )}
                                 <button
                                   type="button"
@@ -168,8 +162,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                                     onOpen(row.shop_id, row.name);
                                   }}
                                 >
-                                  View store
-                                </button>
+                                  {t('View store')}</button>
                               </div>
                             </li>
                           );

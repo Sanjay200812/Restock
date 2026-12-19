@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -61,46 +62,48 @@ export default function FindStock() {
     try {
       const pos = await detectPosition();
       const near = nearestArea(list, pos);
-      if (!near) throw new Error('No areas have a map position yet.');
+      if (!near) throw new Error(t('No areas have a map position yet.'));
       setHere(pos);
       setLocating({ state: 'found', area: near.area, km: near.km });
       setArea(near.area.id);
       setPicking(false);
     } catch (e) {
-      setLocating({ state: 'failed', reason: e instanceof Error ? e.message : 'Your location is not available right now.' });
+      setLocating({ state: 'failed', reason: e instanceof Error ? e.message : t('Your location is not available right now.') });
       const last = rememberedArea();
       if (fallback && last && list.some((a) => a.id === last)) setParams({ area: last });
     }
   }
 
-  // First visit with no area in the address: try the visitor's location once.
+  // No area in the address: open the area chosen last time. The browser is asked for
+  // the location only when "Use my current location" is pressed, never by itself.
   useEffect(() => {
-    if (!areas.data || areaId || locating.state !== 'idle') return;
-    void locate(areas.data, true);
+    if (!areas.data || areaId) return;
+    const last = rememberedArea();
+    if (last && areas.data.some((a) => a.id === last)) setParams({ area: last }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areas.data]);
 
   const status =
     locating.state === 'busy'
-      ? 'Finding your location…'
+      ? t('Finding your location…')
       : locating.state === 'found' && locating.area.id === areaId
-        ? `You're near ${locating.area.name}${locating.km >= 1 ? ` · about ${Math.round(locating.km)} km away` : ''}`
+        ? t('You’re near {area}', { area: locating.area.name }) + (locating.km >= 1 ? ' · ' + t('about {n} km away', { n: Math.round(locating.km) }) : '')
         : area
-          ? 'Chosen by you'
+          ? t('Chosen by you')
           : '';
 
   return (
     <section className="home" aria-labelledby="find-title">
       <div className="home-top">
         <h1 id="find-title" className={areaId ? 'sr-only' : 'home-title'}>
-          Find Stock {area ? `in ${area.name}` : 'from shops near you'}
+          {area ? t('Find Stock in {area}', { area: area.name }) : t('Find Stock from shops near you')}
         </h1>
         <div className="location-bar">
           <button type="button" className="location-btn" onClick={() => setPicking(true)} aria-haspopup="dialog">
             <PinIcon className="location-pin" />
             <span className="location-text">
-              <span className="location-label">Your area</span>
-              <strong>{area?.name ?? (areas.loading ? 'Loading…' : 'Choose area')}</strong>
+              <span className="location-label">{t('Your area')}</span>
+              <strong>{area?.name ?? (areas.loading ? t('Loading…') : t('Choose area'))}</strong>
             </span>
             <ChevronDownIcon size={18} />
           </button>
@@ -145,24 +148,22 @@ export default function FindStock() {
       )}
 
       {!loading && !session && (
-        <aside className="join-banner" aria-label="For shop owners">
+        <aside className="join-banner" aria-label={t('For shop owners')}>
           <div>
-            <strong>Run a shop with extra stock?</strong>
-            <span>List it for nearby shops in a few minutes. Buyers pay you at pickup.</span>
+            <strong>{t('Run a shop with extra stock?')}</strong>
+            <span>{t('List it for nearby shops in a few minutes. Buyers pay you at pickup.')}</span>
           </div>
           <div className="join-actions">
             <Link className="btn btn-primary" to="/signup">
-              Get started
-            </Link>
+              {t('Get started')}</Link>
             <Link className="btn btn-ghost" to="/signin">
-              Sign in
-            </Link>
+              {t('Sign in')}</Link>
           </div>
         </aside>
       )}
 
       {picking && areas.data && (
-        <Modal title="Choose your area" onClose={() => setPicking(false)}>
+        <Modal title={t('Choose your area')} onClose={() => setPicking(false)}>
           <AreaPicker
             areas={areas.data}
             currentId={areaId}
@@ -186,35 +187,32 @@ function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: 
   return (
     <div className="welcome rise">
       <p className="welcome-lead">
-        Kirana stores, bakeries, cafes and suppliers near you list the stock they have spare. Order it, pick it up the same day and pay the
-        seller at pickup.
-      </p>
+        {t('Kirana stores, bakeries, cafes and suppliers near you list the stock they have spare. Order it, pick it up the same day and pay the seller at pickup.')}</p>
       <div className="welcome-actions">
         <button type="button" className="btn btn-primary btn-lg" onClick={onLocate} disabled={busy}>
           <CrosshairIcon size={18} />
-          {busy ? 'Finding your location…' : 'Use my current location'}
+          {busy ? t('Finding your location…') : t('Use my current location')}
         </button>
         <button type="button" className="btn btn-ghost btn-lg" onClick={onChoose}>
           <SearchIcon size={18} />
-          Search for your area
-        </button>
+          {t('Search for your area')}</button>
       </div>
-      {failed && <p className="welcome-note">{failed} Search for your area instead.</p>}
+      {failed && <p className="welcome-note">{failed}{' '}{t('Search for your area instead.')}</p>}
       <ol className="how">
         <li>
           <span className="how-num">1</span>
-          <strong>Choose your area</strong>
-          <span>Guntur, Narasaraopet or Mothadaka.</span>
+          <strong>{t('Choose your area')}</strong>
+          <span>{t('Guntur, Narasaraopet or Mothadaka.')}</span>
         </li>
         <li>
           <span className="how-num">2</span>
-          <strong>Open a store</strong>
-          <span>See its stock, prices, pickup times and what it needs.</span>
+          <strong>{t('Open a store')}</strong>
+          <span>{t('See its stock, prices, pickup times and what it needs.')}</span>
         </li>
         <li>
           <span className="how-num">3</span>
-          <strong>Order or swap</strong>
-          <span>The seller holds it for you. Pay at pickup.</span>
+          <strong>{t('Order or swap')}</strong>
+          <span>{t('The seller holds it for you. Pay at pickup.')}</span>
         </li>
       </ol>
     </div>
@@ -253,27 +251,27 @@ function AreaPicker({
     <div className="picker">
       <label className="search-box">
         <SearchIcon size={18} />
-        <span className="sr-only">Search for your area</span>
-        <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for your area" />
+        <span className="sr-only">{t('Search for your area')}</span>
+        <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search for your area')} />
       </label>
       <button type="button" className="picker-locate" onClick={onLocate} disabled={busy}>
         <CrosshairIcon size={18} />
         <span>
-          <strong>{busy ? 'Finding your location…' : 'Use my current location'}</strong>
-          <span className="muted small">{failed ?? 'Picks the nearest area for you'}</span>
+          <strong>{busy ? t('Finding your location…') : t('Use my current location')}</strong>
+          <span className="muted small">{failed ?? t('Picks the nearest area for you')}</span>
         </span>
       </button>
-      <ul className="picker-list" aria-label="Areas">
+      <ul className="picker-list" aria-label={t('Areas')}>
         {shown.map(({ a, km }) => (
           <li key={a.id}>
             <button type="button" className={`picker-item${a.id === currentId ? ' on' : ''}`} aria-current={a.id === currentId || undefined} onClick={() => onPick(a.id)}>
               <PinIcon size={18} />
               <span className="picker-name">{a.name}</span>
-              {km !== null && <span className="muted small">{km < 1 ? 'Here' : `${Math.round(km)} km`}</span>}
+              {km !== null && <span className="muted small">{km < 1 ? t('Here') : `${Math.round(km)} km`}</span>}
             </button>
           </li>
         ))}
-        {!shown.length && <li className="muted picker-empty">No area called “{q}” yet.</li>}
+        {!shown.length && <li className="muted picker-empty">{t('No area called “')}{q}{t('” yet.')}</li>}
       </ul>
     </div>
   );
@@ -319,7 +317,7 @@ function AreaHome({
       <div className="area-tools">
         <label className="search-box search-main">
           <SearchIcon size={20} />
-          <span className="sr-only">Search items in {areaName}</span>
+          <span className="sr-only">{t('Search items in')}{' '}{areaName}</span>
           <input
             type="search"
             value={q}
@@ -327,16 +325,15 @@ function AreaHome({
               setQ(e.target.value);
               onSearch(e.target.value.trim());
             }}
-            placeholder="Search rice, oil, soap…"
+            placeholder={t('Search rice, oil, soap…')}
           />
         </label>
         <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} />
       </div>
       {used.length > 0 && (
-        <div className="cat-row" role="group" aria-label="Categories">
+        <div className="cat-row" role="group" aria-label={t('Categories')}>
           <button type="button" className={`cat${!cat ? ' on' : ''}`} aria-pressed={!cat} onClick={() => setCat('')}>
-            All
-          </button>
+            {t('All')}</button>
           {used.map((c) => (
             <button key={c.slug} type="button" className={`cat${cat === c.slug ? ' on' : ''}`} aria-pressed={cat === c.slug} onClick={() => setCat(cat === c.slug ? '' : c.slug)}>
               <span className="cat-dot" style={{ background: lookFor(c.slug).tint }} aria-hidden="true" />
@@ -375,19 +372,17 @@ function ItemResults({
   return (
     <div>
       <div className="section-head">
-        <h2>{query ? `Results for “${query}”` : 'Items'}</h2>
+        <h2>{query ? t('Results for “{q}”', { q: query }) : t('Items')}</h2>
         <span className="muted">{plural(matches.length, 'item')}</span>
       </div>
       {!matches.length ? (
-        <Empty title={`Nothing like that in ${areaName} right now.`}>
-          <p>Post a request so nearby sellers can offer it, or look in another area.</p>
+        <Empty title={t('Nothing like that in {area} right now.', { area: areaName })}>
+          <p>{t('Post a request so nearby sellers can offer it, or look in another area.')}</p>
           <div className="actions empty-actions">
             <Link className="btn btn-primary" to={query ? `/ask?item=${encodeURIComponent(query)}` : '/ask'}>
-              Request this item
-            </Link>
+              {t('Request this item')}</Link>
             <button type="button" className="btn btn-secondary" onClick={onOtherArea}>
-              Try another area
-            </button>
+              {t('Try another area')}</button>
           </div>
         </Empty>
       ) : (
@@ -417,16 +412,15 @@ function ItemResults({
 function StoreGrid({ stores, areaName, onOpen }: { stores: StoreSummary[]; areaName: string; onOpen: (id: string) => void }) {
   if (!stores.length)
     return (
-      <Empty title={`No stores in ${areaName} yet.`}>
+      <Empty title={t('No stores in {area} yet.', { area: areaName })}>
         <p>
-          Try another area, or <Link to="/signup">add your store</Link> and be the first here.
-        </p>
+          {t('Try another area, or')}{' '}<Link to="/signup">{t('add your store')}</Link>{' '}{t('and be the first here.')}</p>
       </Empty>
     );
   return (
     <div>
       <div className="section-head">
-        <h2>Stores in {areaName}</h2>
+        <h2>{t('Stores in')}{' '}{areaName}</h2>
         <span className="muted">{plural(stores.length, 'store')}</span>
       </div>
       <ul className="tile-list store-grid">
@@ -444,10 +438,10 @@ function StoreGrid({ stores, areaName, onOpen }: { stores: StoreSummary[]; areaN
                     <span className="store-meta">{look.label}</span>
                   </span>
                 </span>
-                <span className="store-preview">{preview.length ? preview.join(' · ') : 'No stock listed yet'}</span>
+                <span className="store-preview">{preview.length ? preview.join(' · ') : t('No stock listed yet')}</span>
                 <span className="store-stats">
-                  <span className="stat stat-stock">{plural(itemCount, 'item')} in stock</span>
-                  {wantCount !== null && wantCount > 0 && <span className="stat stat-want">Needs {plural(wantCount, 'item')}</span>}
+                  <span className="stat stat-stock">{plural(itemCount, 'item')}{' '}{t('in stock')}</span>
+                  {wantCount !== null && wantCount > 0 && <span className="stat stat-want">{t('Needs')}{' '}{plural(wantCount, 'item')}</span>}
                 </span>
               </button>
             </li>
@@ -460,7 +454,7 @@ function StoreGrid({ stores, areaName, onOpen }: { stores: StoreSummary[]; areaN
 
 function SkeletonGrid() {
   return (
-    <ul className="tile-list store-grid" aria-label="Loading">
+    <ul className="tile-list store-grid" aria-label={t('Loading')}>
       {[0, 1, 2].map((i) => (
         <li key={i} className="skeleton" />
       ))}
@@ -511,32 +505,31 @@ function Inventory({
     <div>
       <button type="button" className="back-link" onClick={onBack}>
         <ChevronLeftIcon size={18} />
-        All stores in {areaName}
+        {t('All stores in')}{' '}{areaName}
       </button>
       <div className="store-banner rise">
         <span className="store-avatar lg" style={{ background: look.from }} aria-hidden="true">
           {(seller?.name ?? ' ').trim().charAt(0).toUpperCase()}
         </span>
         <div>
-          <h2>{seller?.name ?? 'Store'}</h2>
+          <h2>{seller?.name ?? t('Store')}</h2>
           <p className="banner-sub">
             {look.label} · {areaName}
           </p>
         </div>
       </div>
       <SuccessNote>{done}</SuccessNote>
-      {isOwnShop && <p className="note">This is your store. Other shops see these items here.</p>}
+      {isOwnShop && <p className="note">{t('This is your store. Other shops see these items here.')}</p>}
 
       <section aria-labelledby="wants-title" className="wants">
-        <h3 id="wants-title">What {seller?.name ?? 'this store'} wants</h3>
+        <h3 id="wants-title">{t('What')}{' '}{seller?.name ?? t('this store')}{' '}{t('wants')}</h3>
         {!session ? (
           <p className="muted">
-            <Link to="/signin">Sign in</Link> to see what this store is looking for.
-          </p>
+            <Link to="/signin">{t('Sign in')}</Link>{' '}{t('to see what this store is looking for.')}</p>
         ) : wants.loading ? (
           <Loading />
         ) : !wants.data?.length ? (
-          <p className="muted">Nothing right now.</p>
+          <p className="muted">{t('Nothing right now.')}</p>
         ) : (
           <ul className="want-list">
             {wants.data.map((w) => (
@@ -546,13 +539,12 @@ function Inventory({
                   <strong>{w.item_name}</strong>
                   <span className="muted">
                     {' '}
-                    · {plural(w.quantity, w.unit)} · by {formatDateTime(w.needed_by)}
+                    · {plural(w.quantity, w.unit)}{' '}{t('· by')}{' '}{formatDateTime(w.needed_by)}
                   </span>
                 </span>
                 {!isOwnShop && myShop && (
                   <Link className="btn btn-small btn-secondary" to="/list">
-                    I have this
-                  </Link>
+                    {t('I have this')}</Link>
                 )}
               </li>
             ))}
@@ -561,16 +553,16 @@ function Inventory({
       </section>
 
       <div className="section-head">
-        <h3>In stock</h3>
+        <h3>{t('In stock')}</h3>
         <span className="muted">{items.data ? plural(items.data.length, 'item') : ''}</span>
       </div>
       <div className="filters" role="search">
-        <Field label="Search this store" htmlFor="search">
-          <input id="search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="e.g. rice, oil, boxes" />
+        <Field label={t('Search this store')} htmlFor="search">
+          <input id="search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('e.g. rice, oil, boxes')} />
         </Field>
-        <Field label="Category" htmlFor="category">
+        <Field label={t('Category')} htmlFor="category">
           <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">All categories</option>
+            <option value="">{t('All categories')}</option>
             {(usedCategories.length ? usedCategories : categories).map((c) => (
               <option key={c.slug} value={c.slug}>
                 {c.label}
@@ -583,11 +575,10 @@ function Inventory({
       {items.loading && <SkeletonGrid />}
       <ErrorNote>{items.error}</ErrorNote>
       {!items.loading && !items.error && visible.length === 0 && (
-        <Empty title={items.data?.length ? 'No items match your search.' : `${seller?.name ?? 'This store'} has no stock listed in ${areaName}.`}>
+        <Empty title={items.data?.length ? t('No items match your search.') : t('{shop} has no stock listed in {area}.', { shop: seller?.name ?? t('This store'), area: areaName })}>
           {items.data?.length ? (
             <button type="button" className="btn btn-secondary" onClick={() => { setSearch(''); setCategory(''); }}>
-              Clear search and filters
-            </button>
+              {t('Clear search and filters')}</button>
           ) : null}
         </Empty>
       )}
@@ -599,7 +590,7 @@ function Inventory({
               <button
                 type="button"
                 className={`icon-btn heart good-heart${basket.isSaved(l.id) ? ' on' : ''}`}
-                aria-label={basket.isSaved(l.id) ? `Remove ${l.name} from saved` : `Save ${l.name}`}
+                aria-label={basket.isSaved(l.id) ? t('Remove {item} from saved', { item: l.name }) : `Save ${l.name}`}
                 aria-pressed={basket.isSaved(l.id)}
                 onClick={() => void basket.toggleSaved(l.id, l.name)}
               >
@@ -609,19 +600,19 @@ function Inventory({
             <div className="item-main">
               <p className="good-cat">
                 <span className="cat-dot" aria-hidden="true" />
-                {catLabel(l.category)} · {conditionLabels[l.condition]}
+                {catLabel(l.category)} · {t(conditionLabels[l.condition])}
               </p>
               <h3>{l.name}</h3>
               <p className="good-price">
-                {formatRupees(l.price_per_unit)} <span className="muted">per {l.unit}</span>
+                {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{l.unit}</span>
               </p>
               <dl className="facts">
                 <div>
-                  <dt>Available</dt>
-                  <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : 'Out of stock'}</dd>
+                  <dt>{t('Available')}</dt>
+                  <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : t('Out of stock')}</dd>
                 </div>
                 <div>
-                  <dt>Pickup window</dt>
+                  <dt>{t('Pickup window')}</dt>
                   <dd>{l.pickup_window}</dd>
                 </div>
               </dl>
@@ -629,17 +620,15 @@ function Inventory({
             </div>
             <div className="item-actions">
               {isOwnShop ? (
-                <span className="muted">Your listing</span>
+                <span className="muted">{t('Your listing')}</span>
               ) : l.quantity_available <= 0 ? (
-                <span className="muted">Out of stock</span>
+                <span className="muted">{t('Out of stock')}</span>
               ) : !session ? (
                 <Link className="btn btn-primary" to="/signin">
-                  Sign in to order
-                </Link>
+                  {t('Sign in to order')}</Link>
               ) : !myShop ? (
                 <Link className="btn btn-primary" to="/setup">
-                  Create your account to order
-                </Link>
+                  {t('Create your account to order')}</Link>
               ) : (
                 <>
                   <button
@@ -649,14 +638,12 @@ function Inventory({
                     disabled={basket.inCart(l.id) >= l.quantity_available}
                   >
                     <CartIcon size={18} />
-                    {basket.inCart(l.id) ? `In cart (${basket.inCart(l.id)}) · Add 1` : 'Add to cart'}
+                    {basket.inCart(l.id) ? `In cart (${basket.inCart(l.id)}) · Add 1` : t('Add to cart')}
                   </button>
                   <button type="button" className="btn btn-primary" onClick={() => setOrdering(l)}>
-                    Order for Pickup
-                  </button>
+                    {t('Order for Pickup')}</button>
                   <button type="button" className="btn btn-link" onClick={() => setSwapping(l)}>
-                    Offer Swap
-                  </button>
+                    {t('Offer Swap')}</button>
                 </>
               )}
             </div>
@@ -721,7 +708,7 @@ function OrderDialog({
     try {
       await placeOrder(listing.id, n, note);
       onPlaced(
-        `Order sent: ${itemQty(listing.name, n, listing.unit)} for ${formatRupees(total)}. ${sellerName} needs to accept it. Track it in My Deals.`,
+        t('Request sent: {what} for {total}. Wait for {shop} to accept. Track it in My Deals.', { what: itemQty(listing.name, n, listing.unit), total: formatRupees(total), shop: sellerName }),
       );
     } catch (e) {
       setError(friendlyError(e));
@@ -732,7 +719,7 @@ function OrderDialog({
   }
 
   return (
-    <Modal title={step === 'enter' ? `Order ${listing.name}` : 'Review your order'} onClose={onClose}>
+    <Modal title={step === 'enter' ? `Order ${listing.name}` : t('Review your order')} onClose={onClose}>
       {step === 'enter' ? (
         <form
           onSubmit={(e) => {
@@ -742,9 +729,9 @@ function OrderDialog({
           noValidate
         >
           <p>
-            {plural(listing.quantity_available, listing.unit)} available at {formatRupees(listing.price_per_unit)} per {listing.unit}.
+            {plural(listing.quantity_available, listing.unit)}{' '}{t('available at')}{' '}{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{listing.unit}.
           </p>
-          <Field label={`How many ${unitPlural(listing.unit)}?`} htmlFor="order-qty" error={qty !== '' ? qErr : null}>
+          <Field label={t('How many {unit}?', { unit: t(unitPlural(listing.unit)) })} htmlFor="order-qty" error={qty !== '' ? qErr : null}>
             <input
               id="order-qty"
               inputMode="numeric"
@@ -759,43 +746,38 @@ function OrderDialog({
               autoFocus
             />
           </Field>
-          <Field label="Note to seller (optional)" htmlFor="order-note">
+          <Field label={t('Note to seller (optional)')} htmlFor="order-note">
             <input id="order-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
           </Field>
           <p className="total">
-            Total: <strong>{qErr ? '—' : formatRupees(total)}</strong>
+            {t('Total:')}{' '}<strong>{qErr ? '—' : formatRupees(total)}</strong>
           </p>
           <ErrorNote>{error}</ErrorNote>
           <div className="actions">
             <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Cancel
-            </button>
+              {t('Cancel')}</button>
             <button type="submit" className="btn btn-primary" disabled={Boolean(qErr)}>
-              Review order
-            </button>
+              {t('Review order')}</button>
           </div>
         </form>
       ) : (
         <div>
           <dl className="review">
-            <div><dt>Item</dt><dd>{listing.name}</dd></div>
-            <div><dt>Quantity</dt><dd>{plural(n, listing.unit)}</dd></div>
-            <div><dt>Price</dt><dd>{formatRupees(listing.price_per_unit)} per {listing.unit}</dd></div>
-            <div><dt>Total</dt><dd><strong data-testid="review-total">{formatRupees(total)}</strong></dd></div>
-            <div><dt>Seller</dt><dd>{sellerName}, {areaName}</dd></div>
-            <div><dt>Pickup window</dt><dd>{listing.pickup_window}</dd></div>
-            {note && <div><dt>Note</dt><dd>{note}</dd></div>}
+            <div><dt>{t('Item')}</dt><dd>{listing.name}</dd></div>
+            <div><dt>{t('Quantity')}</dt><dd>{plural(n, listing.unit)}</dd></div>
+            <div><dt>{t('Price')}</dt><dd>{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{listing.unit}</dd></div>
+            <div><dt>{t('Total')}</dt><dd><strong data-testid="review-total">{formatRupees(total)}</strong></dd></div>
+            <div><dt>{t('Seller')}</dt><dd>{sellerName}, {areaName}</dd></div>
+            <div><dt>{t('Pickup window')}</dt><dd>{listing.pickup_window}</dd></div>
+            {note && <div><dt>{t('Note')}</dt><dd>{note}</dd></div>}
           </dl>
           <p className="note">
-            <strong>No payment now.</strong> You pay {sellerName} directly when you pick up. Stock is only held for you after the seller
-            accepts.
-          </p>
+            <strong>{t('No payment now.')}</strong>{' '}{t('You pay')}{' '}{sellerName}{' '}{t('directly when you pick up. Stock is only held for you after the seller accepts.')}</p>
           <div className="actions">
             <button type="button" className="btn btn-secondary" onClick={() => setStep('enter')} disabled={busy}>
-              ← Change
-            </button>
+              {t('← Change')}</button>
             <button type="button" className="btn btn-primary" onClick={submit} disabled={busy}>
-              {busy ? 'Sending request…' : 'Send request'}
+              {busy ? t('Sending request…') : t('Send request')}
             </button>
           </div>
         </div>
@@ -837,7 +819,7 @@ function SwapDialog({
     try {
       await offerSwap(listing.id, Number(qty), offered.id, Number(offerQty), note);
       onPlaced(
-        `Swap offered: ${itemQty(offered.name, Number(offerQty), offered.unit)} for ${itemQty(listing.name, Number(qty), listing.unit)}. ${sellerName} needs to accept it.`,
+        t('Swap offered: {give} for {get}. Wait for {shop} to accept.', { give: itemQty(offered.name, Number(offerQty), offered.unit), get: itemQty(listing.name, Number(qty), listing.unit), shop: sellerName }),
       );
     } catch (err) {
       setError(friendlyError(err));
@@ -847,46 +829,43 @@ function SwapDialog({
   }
 
   return (
-    <Modal title={`Offer a swap for ${listing.name}`} onClose={onClose}>
+    <Modal title={t('Offer a swap for {item}', { item: listing.name })} onClose={onClose}>
       {mine.loading ? (
         <Loading />
       ) : offerable.length === 0 ? (
-        <Empty title="You have no stock to offer yet.">
+        <Empty title={t('You have no stock to offer yet.')}>
           <p>
-            <Link to="/list">List some extra stock</Link> first, then come back to offer it in a swap.
-          </p>
+            <Link to="/list">{t('List some extra stock')}</Link>{' '}{t('first, then come back to offer it in a swap.')}</p>
         </Empty>
       ) : (
         <form onSubmit={submit} noValidate>
-          <p>Instead of paying, offer some of your own listed stock. Nothing is held until {sellerName} accepts.</p>
-          <Field label={`You want (${unitPlural(listing.unit)})`} htmlFor="swap-qty" error={qErr}>
+          <p>{t('Instead of paying, offer some of your own listed stock. Nothing is held until')}{' '}{sellerName}{' '}{t('accepts.')}</p>
+          <Field label={t('You want ({unit})', { unit: t(unitPlural(listing.unit)) })} htmlFor="swap-qty" error={qErr}>
             <input id="swap-qty" type="number" inputMode="numeric" min={1} step={1} max={listing.quantity_available} value={qty} onChange={(e) => setQty(e.target.value)} />
           </Field>
-          <Field label="You offer" htmlFor="swap-offer">
+          <Field label={t('You offer')} htmlFor="swap-offer">
             <select id="swap-offer" value={offerId} onChange={(e) => setOfferId(e.target.value)}>
-              <option value="">Choose one of your listings…</option>
+              <option value="">{t('Choose one of your listings…')}</option>
               {offerable.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.name} ({plural(l.quantity_available, l.unit)} available)
-                </option>
+                  {l.name} ({plural(l.quantity_available, l.unit)}{' '}{t('available)')}</option>
               ))}
             </select>
           </Field>
           {offered && (
-            <Field label={`How many ${unitPlural(offered.unit)} you offer`} htmlFor="swap-offer-qty" error={oErr}>
+            <Field label={t('How many {unit} you offer', { unit: t(unitPlural(offered.unit)) })} htmlFor="swap-offer-qty" error={oErr}>
               <input id="swap-offer-qty" type="number" inputMode="numeric" min={1} step={1} max={offered.quantity_available} value={offerQty} onChange={(e) => setOfferQty(e.target.value)} />
             </Field>
           )}
-          <Field label="Note to seller (optional)" htmlFor="swap-note">
+          <Field label={t('Note to seller (optional)')} htmlFor="swap-note">
             <input id="swap-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
           </Field>
           <ErrorNote>{error}</ErrorNote>
           <div className="actions">
             <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Cancel
-            </button>
+              {t('Cancel')}</button>
             <button type="submit" className="btn btn-primary" disabled={busy || Boolean(qErr || oErr)}>
-              {busy ? 'Sending…' : 'Send swap offer'}
+              {busy ? t('Sending…') : t('Send swap offer')}
             </button>
           </div>
         </form>

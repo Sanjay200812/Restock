@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
@@ -68,7 +69,7 @@ export default function SetupShop() {
   if (loading) return <Loading />;
   if (!session) return <Navigate to="/signin" replace />;
   if (shop) return <Navigate to="/" replace />;
-  if (pending && !autoFailed) return <Loading label="Setting up your account…" />;
+  if (pending && !autoFailed) return <Loading label={t('Setting up your account…')} />;
 
   const who = authEmail || (authPhone ? formatMobile(authPhone) : 'this login');
 
@@ -83,11 +84,10 @@ export default function SetupShop() {
 
   return (
     <section className="narrow" aria-labelledby="setup-title">
-      <h1 id="setup-title">{pending ? 'Check your details' : 'Finish creating your account'}</h1>
+      <h1 id="setup-title">{pending ? t('Check your details') : t('Finish creating your account')}</h1>
       <p className="lead">
-        Signed in as <strong>{who}</strong>. A few details about you and your business, and you're in.
-      </p>
-      {autoFailed && <ErrorNote>We could not save your business yet. Fix the details below and try again.</ErrorNote>}
+        {t('Signed in as')}{' '}<strong>{who}</strong>{t('. A few details about you and your business, and you\'re in.')}</p>
+      {autoFailed && <ErrorNote>{t('We could not save your business yet. Fix the details below and try again.')}</ErrorNote>}
       <AccountForm
         initial={{
           fullName: pending?.fullName || meta.full_name || meta.name || '',
@@ -109,8 +109,7 @@ export default function SetupShop() {
         onSubmit={submit}
         extraActions={
           <button type="button" className="btn btn-ghost" onClick={() => void signOut()}>
-            Cancel and sign out
-          </button>
+            {t('Cancel and sign out')}</button>
         }
       />
     </section>

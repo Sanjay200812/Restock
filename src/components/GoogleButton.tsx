@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { db } from '../lib/supabase';
 import { friendlyAuthError } from '../lib/format';
@@ -38,7 +39,7 @@ export function GoogleButton({ onError, disabled }: { onError: (msg: string) => 
   return (
     <button type="button" className="btn btn-google" onClick={() => void go()} disabled={busy || disabled}>
       <GoogleMark />
-      {busy ? 'Opening Google…' : 'Continue with Google'}
+      {busy ? t('Opening Google…') : t('Continue with Google')}
     </button>
   );
 }
