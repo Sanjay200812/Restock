@@ -222,17 +222,17 @@ async function flow(browser, label, contextOptions, app) {
   await page.goto(app);
   await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
 
-  // Home page top: StockLoop, two lines and the 3D globe, which lives only in that section.
+  // Home page top: StockLoop, two lines and the India map, which lives only in that section.
   const hero = page.getByTestId('hero');
-  const globe = page.getByTestId('loop-globe');
-  expect((await hero.innerText()).includes('StockLoop') && await globe.isVisible(), 'the home page opens with StockLoop, two lines about it and the 3D globe');
+  const globe = page.getByTestId('hero-art');
+  expect((await hero.innerText()).includes('StockLoop') && await globe.isVisible(), 'the home page opens with StockLoop, two lines about it and the India map');
   const inked = () => globe.evaluate((c) => {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     for (let i = 3; i < d.length; i += 16) if (d[i] > 0) n++;
     return n;
   });
-  expect((await inked()) > 200, 'the 3D globe is drawn');
+  expect((await inked()) > 200, 'the India map is drawn');
   const heroBox = await hero.boundingBox();
   const globeBox = await globe.boundingBox();
   expect(globeBox.y >= heroBox.y - 1 && globeBox.y + globeBox.height <= heroBox.y + heroBox.height + 1, 'the animation stays inside the top section (not over the rest of the page or the footer)');
@@ -567,7 +567,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByTestId('listing').first().waitFor();
   const items = await page.getByTestId('listing').allInnerTexts();
   expect(items.length === 1 && items[0].includes('Takeaway boxes') && !items.join().includes('Paper cups'), "shop inventory shows only that shop's Narasaraopet stock (no Guntur paper cups)");
-  expect((await page.getByTestId('hero').count()) === 0 && (await page.getByTestId('loop-globe').count()) === 0, 'a store page has no top section and no animation');
+  expect((await page.getByTestId('hero').count()) === 0 && (await page.getByTestId('hero-art').count()) === 0, 'a store page has no top section and no animation');
   expect(items[0].includes('20 packs') && items[0].includes('₹100 per pack'), 'listing shows 20 packs at ₹100 per pack');
   expect(!items[0].includes('Mon–Sat, 10am–6pm') && !items[0].includes('Pickup window'), 'the listing card does not show the pickup window (it is in the order review)');
   const card = page.getByTestId('listing').first();

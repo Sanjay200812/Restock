@@ -25,7 +25,7 @@ import { ArrowRightIcon, CartIcon, ChevronDownIcon, ChevronLeftIcon, CrosshairIc
 import { useBasket } from '../lib/basket';
 import { StockAssistant } from '../components/StockAssistant';
 import { ItemPhoto } from '../components/ItemPhoto';
-import { LoopGlobe } from '../components/LoopGlobe';
+import { HeroArt } from '../components/HeroArt';
 
 type Here = { lat: number; lng: number };
 type Locating =
@@ -253,7 +253,7 @@ function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: 
 function Hero({ title, cue }: { title: string; cue: string | null }) {
   return (
     <div className="hero" data-testid="hero">
-      <LoopGlobe />
+      <HeroArt />
       <div className="hero-text">
         <p className="hero-brand">StockLoop</p>
         <h1 id="find-title" className="hero-title">{title}</h1>

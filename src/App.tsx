@@ -10,7 +10,7 @@ import { Empty, Loading } from './components/ui';
 import { Logo } from './components/Logo';
 import { IntroSplash } from './components/IntroSplash';
 import { LanguageAsk, LanguagePicker, LanguageSwitch } from './components/Language';
-import { useSpotlight } from './components/LoopGlobe';
+import { useSpotlight } from './components/HeroArt';
 import { useLanguage } from './lib/i18n';
 import { useBasket } from './lib/basket';
 import {
