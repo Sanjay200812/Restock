@@ -120,7 +120,7 @@ export default function Cart({ shop }: { shop: Shop }) {
                         <div className="cart-info">
                           <strong>{l.name}</strong>
                           <span className="muted small">
-                            {formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}{l.unit} · {l.pickup_window}
+                            {formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}{t(l.unit)} · {l.pickup_window}
                           </span>
                           {gone && <span className="warn small">{t('No longer listed. Remove it.')}</span>}
                           {tooMany && <span className="warn small">{t('Only')}{' '}{plural(l.quantity_available, l.unit)}{' '}{t('left.')}</span>}

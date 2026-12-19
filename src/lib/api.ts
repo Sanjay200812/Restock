@@ -8,7 +8,8 @@ function unwrap<T>(res: { data: T | null; error: { message: string } | null }): 
 }
 
 export async function getAreas(): Promise<Area[]> {
-  return unwrap(await db().from('areas').select('id, name, latitude, longitude').order('name'));
+  const rows: Area[] = unwrap(await db().from('areas').select('id, name, latitude, longitude').order('name'));
+  return rows.map((a) => ({ ...a, name_en: a.name, name: t(a.name) }));
 }
 
 export async function getCategories(): Promise<Category[]> {

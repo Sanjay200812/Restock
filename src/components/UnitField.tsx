@@ -13,7 +13,7 @@ export function UnitField({ id, value, onChange, disabled }: { id: string; value
     <select id={id} value={listed ? v.toLowerCase() : v} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       <option value="">{t('Choose…')}</option>
       {UNITS.map((u) => (
-        <option key={u} value={u}>{u}</option>
+        <option key={u} value={u}>{t(u)}</option>
       ))}
       {/* An older listing may use a unit that is not in the list. */}
       {v && !listed && <option value={v}>{v}</option>}

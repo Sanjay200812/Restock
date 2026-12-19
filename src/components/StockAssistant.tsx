@@ -85,7 +85,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
           {
             <form className="stock-ai-form" onSubmit={submit}>
               <p>
-                {t('Find stock in')}{' '}<strong>{areaName}</strong>{t('. Ask in English or Telugu.')}</p>
+                {t('Find stock in')}{' '}<strong>{areaName}</strong>{t('. Ask in English, Telugu or Hindi.')}</p>
               <label htmlFor="stock-ai-question">{t('What do you need?')}</label>
               <input
                 id="stock-ai-question"
@@ -139,7 +139,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                             <li key={row.id} style={{ animationDelay: `${i * 50}ms` }}>
                               <strong>{row.name}</strong>
                               <span>
-                                {shopName} · {formatRupees(Number(row.price_per_unit))}{' '}{t('per')}{' '}{row.unit} · {plural(Number(row.quantity_available), row.unit)}{' '}{t('available')}</span>
+                                {shopName} · {formatRupees(Number(row.price_per_unit))}{' '}{t('per')}{' '}{t(row.unit)} · {plural(Number(row.quantity_available), row.unit)}{' '}{t('available')}</span>
                               <div className="stack-actions">
                                 {!signedIn && (
                                   <Link className="btn btn-secondary btn-small" to="/signin" onClick={close}>

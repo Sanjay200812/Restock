@@ -11,9 +11,11 @@ create table if not exists auth.users (
   id uuid primary key,
   email text unique,
   phone text unique,
-  encrypted_password text
+  encrypted_password text,
+  raw_user_meta_data jsonb
 );
 alter table auth.users add column if not exists phone_confirmed_at timestamptz;
+alter table auth.users add column if not exists raw_user_meta_data jsonb;
 alter table auth.users add column if not exists created_at timestamptz not null default now();
 
 -- Same behaviour as Supabase's auth.uid(): reads the JWT "sub" claim.

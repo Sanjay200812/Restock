@@ -87,3 +87,11 @@ describe('own words', () => {
     expect(ownWords('I need 10 kg')).toEqual([]);
   });
 });
+
+describe('built-in reader understands Hindi and Telugu script', () => {
+  it('reads Hindi and Telugu questions', () => {
+    expect(guessIntent('मुझे 5 किलो चावल चाहिए')).toEqual({ query: 'rice', quantity: 5, unit: 'kg' });
+    expect(guessIntent('mujhe 2 litre tel chahiye')).toEqual({ query: 'oil', quantity: 2, unit: 'litre' });
+    expect(guessIntent('నాకు 10 కిలోలు బియ్యం కావాలి')).toEqual({ query: 'rice', quantity: 10, unit: 'kg' });
+  });
+});

@@ -33,7 +33,7 @@ export function filterStockResults(rows: AssistantListing[], intent: StockIntent
 }
 
 const FILLER = new Set(
-  'need needs want wants have has get buy order looking for some the and with any please urgent urgently today kavali kaavali కావాలి naaku naku maaku maku ivvandi undi unda kg kgs gram grams litre litres liter liters ltr ml pack packs packet packets piece pieces pcs box boxes bag bags bottle bottles dozen'.split(' '),
+  'need needs want wants have has get buy order looking for some the and with any please urgent urgently today kavali kaavali కావాలి naaku naku maaku maku ivvandi undi unda chahiye chaiye mujhe hume चाहिए मुझे हमें नाकु నాకు kg kgs gram grams litre litres liter liters ltr ml pack packs packet packets piece pieces pcs box boxes bag bags bottle bottles dozen'.split(' '),
 );
 
 /** Item words from the shopper's own question: letters only, 4+ long, no filler or units. */

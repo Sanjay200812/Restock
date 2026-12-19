@@ -6,6 +6,8 @@ export type CancelReason = 'declined' | 'cancelled_by_buyer' | 'cancelled_by_sel
 export interface Area {
   id: string;
   name: string;
+  /** The English name, so the area search finds "Guntur" in any language. */
+  name_en?: string;
   latitude?: number | null;
   longitude?: number | null;
 }

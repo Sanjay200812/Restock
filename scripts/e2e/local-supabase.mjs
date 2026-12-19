@@ -257,6 +257,7 @@ async function handleAuth(req, res, url) {
         const merged = { ...metadata.get(claims.sub), ...body.data };
         for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
         metadata.set(claims.sub, merged);
+        await pool.query('update auth.users set raw_user_meta_data = $2 where id = $1', [claims.sub, merged]);
       }
       if (body.phone) {
         const phone = String(body.phone).replace(/\D/g, '');

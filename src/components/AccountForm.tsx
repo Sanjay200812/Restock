@@ -156,7 +156,7 @@ export function AccountForm({
           <select id="su-businessType" value={v.businessType} onChange={(e) => set('businessType', e.target.value)} {...described('businessType')}>
             <option value="">{t('Choose…')}</option>
             {BUSINESS_TYPES.map((b) => (
-              <option key={b.value} value={b.value}>{b.label}</option>
+              <option key={b.value} value={b.value}>{t(b.label)}</option>
             ))}
           </select>
         </Field>

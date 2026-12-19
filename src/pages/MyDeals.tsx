@@ -20,7 +20,9 @@ const tabLabels: Record<Tab, string> = {
 
 export default function MyDeals({ shop }: { shop: Shop }) {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab) || 'incoming';
+  const asked = params.get('tab') as Tab;
+  // An unknown tab in the address opens the first one instead of breaking the page.
+  const tab: Tab = (['incoming', 'outgoing', 'ready', 'past'] as Tab[]).includes(asked) ? asked : 'incoming';
   const deals = useAsync(getMyDeals, [shop.id]);
   // Pickup address and phone of the other shop, for deals that are still open.
   const partnerIds = [
@@ -200,7 +202,7 @@ function DealCard({
           <>
             <div>
               <dt>{t('Price')}</dt>
-              <dd>{formatRupees(d.unit_price)}{' '}{t('per')}{' '}{d.unit}</dd>
+              <dd>{formatRupees(d.unit_price)}{' '}{t('per')}{' '}{t(d.unit)}</dd>
             </div>
             <div>
               <dt>{t('Total (paid at pickup)')}</dt>
@@ -256,7 +258,7 @@ function DealCard({
       <p className={`next next-${step.actor}`} data-testid="next-step">
         <span aria-hidden="true">{step.actor === 'you' ? '👉 ' : step.actor === 'other' ? '⏳ ' : ''}</span>
         <strong>{step.actor === 'you' ? t('Next: you. ') : step.actor === 'other' ? `Next: ${other}. ` : ''}</strong>
-        {step.text}
+        {t(step.text)}
       </p>
       {d.status === 'held' && role === 'buyer' && <BuyerPickupCode dealId={d.id} />}
       <div className="actions">

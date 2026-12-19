@@ -137,8 +137,8 @@ export default function Contact() {
           <h2 id="faq-title">{t('Common questions')}</h2>
           {FAQ.map(([q, a]) => (
             <details key={q} className="faq-item">
-              <summary>{q}</summary>
-              <p>{a}</p>
+              <summary>{t(q)}</summary>
+              <p>{t(a)}</p>
             </details>
           ))}
         </section>

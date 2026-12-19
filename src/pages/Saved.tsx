@@ -51,7 +51,7 @@ export default function Saved() {
                   </button>
                 </div>
                 <p className="saved-price">
-                  {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{l.unit}</span>
+                  {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{t(l.unit)}</span>
                 </p>
                 <p className="muted small">{active ? `${plural(l.quantity_available, l.unit)} available · ${l.pickup_window}` : t('Out of stock or no longer listed')}</p>
                 <div className="saved-actions">

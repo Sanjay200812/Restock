@@ -511,6 +511,30 @@ async function flow(browser, label, contextOptions, app) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow <= 1, `no horizontal page overflow (${overflow}px)`);
 
+  // Every page in Telugu and in Hindi: list any English words still shown
+  // (names typed by shops, place names kept in English, and "StockLoop" are fine).
+  if (process.env.LANG_SCAN) {
+    for (const lang of ['te', 'hi']) {
+      await page.evaluate((l) => localStorage.setItem('stockloop-lang', l), lang);
+      const found = new Map();
+      const scan = async (where) => {
+        await page.waitForTimeout(1200);
+        const text = await page.evaluate(() => document.body.innerText);
+        for (const w of text.match(/[A-Za-z][A-Za-z'’.-]*/g) ?? []) if (!found.has(w)) found.set(w, where);
+      };
+      const areaQ = new URL(page.url()).searchParams.get('area');
+      for (const path of ['/', `/?area=${areaQ}`, '/deals', '/deals?tab=sent', '/deals?tab=ready', '/deals?tab=past', '/list', '/ask', '/cart', '/saved', '/account', '/contact']) {
+        await page.goto(new URL(path, app).href);
+        await scan(path);
+      }
+      await page.goto(new URL(`/?area=${areaQ}`, app).href);
+      await page.getByRole('main').locator('.store-card, [class*=store]').first().click().catch(() => {});
+      await scan('store page');
+      console.log(`\nLANG_SCAN ${label} ${lang}:`, [...found].map(([w, where]) => `${w} (${where})`).join(', '));
+    }
+    await page.evaluate(() => localStorage.setItem('stockloop-lang', 'en'));
+  }
+
   // Keyboard: the order button is reachable and named.
   expect(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join('; ') : ''}`);
   await ctx.close();

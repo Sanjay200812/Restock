@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import nodemailer from 'nodemailer';
+import { emailLang, qtyIn, texts, unitIn } from './_email-text.js';
 
 /**
  * Order emails (sent through Gmail when GMAIL_USER + GMAIL_APP_PASSWORD are set,
@@ -52,6 +53,9 @@ export type DealInfo = {
   seller_phone: string | null;
   seller_address: string | null;
   pickup_code: string | null;
+  /** The language each shop chose in the app: en, te or hi (empty = English). */
+  buyer_lang?: string | null;
+  seller_lang?: string | null;
 };
 
 const STATUS_FOR: Record<DealEvent, (d: DealInfo) => boolean> = {
@@ -133,104 +137,122 @@ export function qty(n: number | null, unit: string | null): string {
   return `${count} ${u}s`;
 }
 
-/** The emails for one event: who gets what. Pure, so it is easy to test. */
+/** The emails for one event: who gets what, each in its reader's language. Pure, so it is easy to test. */
 export function buildMails(event: DealEvent, d: DealInfo, siteUrl: string): Mail[] {
-  const what = `${d.item_name} — ${qty(d.quantity, d.unit)}`;
   const isOrder = d.kind === 'order';
-  const noun = isOrder ? 'order' : 'swap request';
-  // The same clear facts in every email, for buyer and seller alike.
-  const unitPrice = isOrder && Number(d.quantity) > 0 ? Number(d.total_price) / Number(d.quantity) : 0;
-  const facts = [
-    `Item: ${d.item_name}`,
-    `Quantity: ${qty(d.quantity, d.unit)}`,
-    isOrder ? `Price: ${rupees(unitPrice)} per ${d.unit}` : '',
-    isOrder ? `Total: ${rupees(d.total_price)} (paid in person at pickup)` : `In exchange: ${d.offered_item_name ?? ''} — ${qty(d.offered_quantity, d.offered_unit)} (no money)`,
-    `Buyer: ${d.buyer_shop} · Seller: ${d.seller_shop}`,
-  ].filter(Boolean);
   const deals = `${siteUrl.replace(/\/$/, '')}/deals`;
   const mails: Mail[] = [];
-  const add = (to: string | null, subject: string, lines: string[], code?: string | null) => {
+
+  /** One email. write() gets the reader's wording and returns [subject, lines]. */
+  const add = (
+    to: string | null,
+    langCode: string | null | undefined,
+    write: (tx: ReturnType<typeof texts>, v: Record<string, string>) => [string, string[]],
+    code?: string | null,
+  ) => {
     if (!to) return;
-    const text = [...lines, '', ...facts, code ? `Pickup code: ${code}` : '', '', `Open My Deals: ${deals}`, '', 'StockLoop'].join('\n').replace(/\n{3,}/g, '\n\n');
-    const html = `<!doctype html><html><body style="margin:0;background:#f4f6f3;font-family:Segoe UI,Arial,sans-serif;color:#1b2a22">
+    const lang = emailLang(langCode);
+    const tx = texts(lang);
+    const noun = tx(isOrder ? 'order' : 'swap');
+    const v: Record<string, string> = {
+      noun,
+      Noun: noun.charAt(0).toUpperCase() + noun.slice(1),
+      what: `${d.item_name} — ${qtyIn(lang, d.quantity, d.unit)}`,
+      item: d.item_name,
+      buyer: d.buyer_shop,
+      seller: d.seller_shop,
+      total: rupees(d.total_price),
+    };
+    const [subject, lines] = write(tx, v);
+    // The same clear facts in every email, for buyer and seller alike.
+    const unitPrice = isOrder && Number(d.quantity) > 0 ? Number(d.total_price) / Number(d.quantity) : 0;
+    const facts: [string, string][] = [
+      [tx('Item'), d.item_name],
+      [tx('Quantity'), qtyIn(lang, d.quantity, d.unit)],
+      ...(isOrder
+        ? ([
+            [tx('Price'), tx('priceLine', { price: rupees(unitPrice), unit: unitIn(lang, d.unit) })],
+            [tx('Total'), tx('totalLine', { total: rupees(d.total_price) })],
+          ] as [string, string][])
+        : ([[tx('In exchange'), tx('exchangeLine', { item: d.offered_item_name ?? '', qty: qtyIn(lang, d.offered_quantity, d.offered_unit) })]] as [string, string][])),
+      [`${tx('Buyer')} · ${tx('Seller')}`, `${d.buyer_shop} · ${d.seller_shop}`],
+    ];
+    const text = [
+      ...lines,
+      '',
+      ...facts.map(([k, val]) => `${k}: ${val}`),
+      code ? `${tx('Pickup code')}: ${code}` : '',
+      '',
+      `${tx('open')}: ${deals}`,
+      '',
+      'StockLoop',
+    ].join('\n').replace(/\n{3,}/g, '\n\n');
+    const html = `<!doctype html><html lang="${lang}"><body style="margin:0;background:#f4f6f3;font-family:Segoe UI,Nirmala UI,Noto Sans Telugu,Noto Sans Devanagari,Arial,sans-serif;color:#1b2a22">
 <div style="max-width:520px;margin:0 auto;padding:24px 16px">
 <div style="font-size:20px;font-weight:700;color:#14663f;margin-bottom:16px">StockLoop</div>
 <div style="background:#fff;border-radius:14px;padding:22px;border:1px solid #e3e8e2">
 <h1 style="font-size:19px;margin:0 0 12px">${esc(subject)}</h1>
 ${lines.map((l) => `<p style="margin:0 0 10px;line-height:1.5">${esc(l)}</p>`).join('\n')}
 <table style="width:100%;margin:12px 0;border-collapse:collapse;font-size:14px">${facts
-      .map((f) => {
-        const i = f.indexOf(': ');
-        return `<tr><td style="padding:6px 0;color:#4a5a50;width:38%;vertical-align:top">${esc(f.slice(0, i))}</td><td style="padding:6px 0;font-weight:600">${esc(f.slice(i + 2))}</td></tr>`;
-      })
+      .map(([k, val]) => `<tr><td style="padding:6px 0;color:#4a5a50;width:38%;vertical-align:top">${esc(k)}</td><td style="padding:6px 0;font-weight:600">${esc(val)}</td></tr>`)
       .join('')}</table>
-${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#eef7f1;text-align:center"><div style="font-size:13px;color:#4a5a50">Pickup code</div><div style="font-size:30px;letter-spacing:8px;font-weight:700;color:#14663f">${esc(code)}</div><div style="font-size:13px;color:#4a5a50">Tell this code to the seller when you collect.</div></div>` : ''}
-<a href="${esc(deals)}" style="display:inline-block;margin-top:8px;background:#1b7a4c;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:600">Open My Deals</a>
+${code ? `<div style="margin:16px 0;padding:14px;border-radius:10px;background:#eef7f1;text-align:center"><div style="font-size:13px;color:#4a5a50">${esc(tx('Pickup code'))}</div><div style="font-size:30px;letter-spacing:8px;font-weight:700;color:#14663f">${esc(code)}</div><div style="font-size:13px;color:#4a5a50">${esc(tx('codeHint'))}</div></div>` : ''}
+<a href="${esc(deals)}" style="display:inline-block;margin-top:8px;background:#1b7a4c;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:600">${esc(tx('open'))}</a>
 </div>
-<p style="font-size:12px;color:#6b7a70;margin-top:14px">You get this email because your shop has a deal on StockLoop. Payment happens in person at pickup.</p>
+<p style="font-size:12px;color:#6b7a70;margin-top:14px">${esc(tx('footer'))}</p>
 </div></body></html>`;
     mails.push({ to, subject, html, text });
   };
 
+  const B = (w: Parameters<typeof add>[2], code?: string | null) => add(d.buyer_email, d.buyer_lang, w, code);
+  const S = (w: Parameters<typeof add>[2]) => add(d.seller_email, d.seller_lang, w);
+
   // Every step emails both shops.
   switch (event) {
     case 'placed':
-      add(d.buyer_email, `Your ${noun} is placed – waiting for ${d.seller_shop}`, [
-        `We received your ${noun}: ${what}.`,
-        `${d.seller_shop} will accept or decline it. We'll email you as soon as they do.`,
-      ]);
-      add(d.seller_email, `New ${noun} from ${d.buyer_shop}`, [
-        `${d.buyer_shop} sent you an ${noun}: ${what}.`,
-        'Open My Deals to accept or decline it.',
-      ]);
+      B((tx, v) => [tx('placedBuyerSubject', v), [tx('placedBuyer1', v), tx('placedBuyer2', v)]]);
+      S((tx, v) => [tx('placedSellerSubject', v), [tx('placedSeller1', v), tx('placedSeller2', v)]]);
       break;
     case 'accepted':
-      add(
-        d.buyer_email,
-        `${d.seller_shop} accepted your ${noun} – ready for pickup`,
-        [
-          `${what} is now held for you.`,
-          `Seller: ${d.seller_shop}${d.seller_phone ? ` · ${mobile(d.seller_phone)}` : ''}`,
-          d.seller_address ? `Pickup address: ${d.seller_address}` : '',
-          'Call the seller to fix a pickup time, and tell them your pickup code when you collect.',
-        ].filter(Boolean),
+      B(
+        (tx, v) => [
+          tx('acceptedBuyerSubject', v),
+          [
+            tx('acceptedBuyer1', v),
+            tx('sellerLine', v) + (d.seller_phone ? ` · ${mobile(d.seller_phone)}` : ''),
+            d.seller_address ? tx('addressLine', { address: d.seller_address }) : '',
+            tx('acceptedBuyer2', v),
+          ].filter(Boolean),
+        ],
         d.pickup_code,
       );
-      add(d.seller_email, `You accepted ${d.buyer_shop}'s ${noun}`, [
-        `${what} is held for ${d.buyer_shop}${d.buyer_phone ? ` (${mobile(d.buyer_phone)})` : ''}.`,
-        'At pickup, ask the buyer for their 4-digit pickup code and enter it in My Deals to finish.',
+      S((tx, v) => [
+        tx('acceptedSellerSubject', v),
+        [tx('acceptedSeller1', v) + (d.buyer_phone ? ` (${mobile(d.buyer_phone)})` : ''), tx('acceptedSeller2', v)],
       ]);
       break;
     case 'declined':
-      add(d.buyer_email, `${d.seller_shop} declined your ${noun}`, [
-        `Your ${noun} was declined: ${what}. Nothing was charged.`,
-        'Try another store in Find Stock.',
-      ]);
-      add(d.seller_email, `You declined ${d.buyer_shop}'s ${noun}`, [
-        `You declined: ${what}. The stock stays in your listing.`,
-      ]);
+      B((tx, v) => [tx('declinedBuyerSubject', v), [tx('declinedBuyer1', v), tx('tryAnother', v)]]);
+      S((tx, v) => [tx('declinedSellerSubject', v), [tx('declinedSeller1', v)]]);
       break;
     case 'cancelled': {
       const byBuyer = d.cancel_reason === 'cancelled_by_buyer';
       const who = byBuyer ? d.buyer_shop : d.seller_shop;
-      const title = `${noun[0].toUpperCase()}${noun.slice(1)} cancelled: ${d.item_name}`;
-      add(d.buyer_email, title, [
-        byBuyer ? `You cancelled your ${noun}: ${what}.` : `${who} cancelled your ${noun}: ${what}.`,
-        byBuyer ? 'Nothing was charged.' : 'Nothing was charged. Try another store in Find Stock.',
+      B((tx, v) => [
+        tx('cancelledSubject', v),
+        byBuyer
+          ? [tx('youCancelled', v), tx('nothingCharged', v)]
+          : [tx('theyCancelledYours', { ...v, who }), `${tx('nothingCharged', v)} ${tx('tryAnother', v)}`],
       ]);
-      add(d.seller_email, title, [
-        byBuyer ? `${who} cancelled their ${noun}: ${what}.` : `You cancelled ${d.buyer_shop}'s ${noun}: ${what}.`,
-        'The stock is available again in your listing.',
+      S((tx, v) => [
+        tx('cancelledSubject', v),
+        [byBuyer ? tx('buyerCancelled', { ...v, who }) : tx('youCancelledTheirs', v), tx('stockBack', v)],
       ]);
       break;
     }
     case 'picked_up':
-      add(d.buyer_email, `Completed: ${d.item_name} from ${d.seller_shop}`, [
-        `You collected ${what}. Thank you for using StockLoop.`,
-      ]);
-      add(d.seller_email, `Completed: ${d.item_name} to ${d.buyer_shop}`, [
-        `${d.buyer_shop} collected ${what}.${isOrder ? ` Sale: ${rupees(d.total_price)}.` : ''}`,
-      ]);
+      B((tx, v) => [tx('doneBuyerSubject', v), [tx('doneBuyer1', v)]]);
+      S((tx, v) => [tx('doneSellerSubject', v), [tx('doneSeller1', v) + (isOrder ? ` ${tx('sale', v)}` : '')]]);
       break;
   }
   // Made-up store addresses (example.com, demo.com) are never mailed.

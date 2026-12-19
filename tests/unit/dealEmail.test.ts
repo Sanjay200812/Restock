@@ -94,3 +94,48 @@ describe('order emails', () => {
     expect(pickSender({ ...base, resendKey: '', gmailUser: 'a@gmail.com', gmailAppPassword: 'abcd efgh ijkl mnop' })).toBeTypeOf('function');
   });
 });
+
+describe('order emails in each shop’s language', () => {
+  it('the buyer reads Telugu and the seller reads Hindi; numbers stay as digits', () => {
+    const [toBuyer, toSeller] = buildMails('accepted', deal({ status: 'held', pickup_code: '4821', buyer_lang: 'te', seller_lang: 'hi' }), 'https://x.test');
+    expect(toBuyer.subject).toBe('Sri Lakshmi <Kirana> మీ ఆర్డర్ ఒప్పుకున్నారు – పికప్‌కు సిద్ధం');
+    expect(toBuyer.text).toContain('Bath soap — 2 ప్యాక్‌లు ఇప్పుడు మీ కోసం ఉంచారు.');
+    expect(toBuyer.text).toContain('పికప్ కోడ్: 4821');
+    expect(toBuyer.text).toContain('నా డీల్స్ తెరవండి: https://x.test/deals');
+    expect(toBuyer.html).toContain('lang="te"');
+    expect(toSeller.subject).toBe('आपने Spideyy का ऑर्डर मान लिया');
+    expect(toSeller.text).toContain('कुल: ₹180 (पिकअप पर सीधे देने हैं)');
+    expect(toSeller.text).toContain('दाम: प्रति पैक ₹90');
+    expect(toSeller.text).not.toContain('4821');
+  });
+
+  it('no language chosen means English', () => {
+    const [toBuyer] = buildMails('placed', deal({ buyer_lang: null }), 'https://x.test');
+    expect(toBuyer.subject).toBe('Your order is placed – waiting for Sri Lakshmi <Kirana>');
+  });
+
+  it('every step has its words in Telugu and Hindi (no English left besides names and numbers)', () => {
+    const states: [Parameters<typeof buildMails>[0], Partial<DealInfo>][] = [
+      ['placed', {}],
+      ['accepted', { status: 'held', pickup_code: '1234' }],
+      ['declined', { status: 'cancelled', cancel_reason: 'declined' }],
+      ['cancelled', { status: 'cancelled', cancel_reason: 'cancelled_by_buyer' }],
+      ['cancelled', { status: 'cancelled', cancel_reason: 'cancelled_by_seller' }],
+      ['picked_up', { status: 'picked_up' }],
+    ];
+    for (const lang of ['te', 'hi']) {
+      for (const [event, over] of states) {
+        for (const kind of ['order', 'swap'] as const) {
+          const extra: Partial<DealInfo> = kind === 'swap' ? { kind, offered_item_name: 'Rice', offered_quantity: 3, offered_unit: 'bag' } : {};
+          for (const m of buildMails(event, deal({ ...over, ...extra, buyer_lang: lang, seller_lang: lang }), 'https://x.test')) {
+            // Remove names, the web address and the brand; nothing English may remain.
+            const rest = m.text
+              .replace(/https:\/\/\S+/g, '')
+              .replace(/Sri Lakshmi <Kirana>|Spideyy|Bath soap|Rice|StockLoop|UPI|Main Road, Guntur/g, '');
+            expect(rest, `${lang} ${event} ${kind}`).not.toMatch(/[A-Za-z]{2,}/);
+          }
+        }
+      }
+    }
+  });
+});

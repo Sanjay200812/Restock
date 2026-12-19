@@ -145,7 +145,7 @@ function RequestCard({
             <li key={l.id} className="match">
               <span>
                 <strong>{shopName(l.shop_id)}</strong>: {plural(l.quantity_available, l.unit)}{' '}{t('at')}{' '}{formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}
-                {l.unit}{t('. Pickup:')}{' '}{l.pickup_window}
+                {t(l.unit)}{t('. Pickup:')}{' '}{l.pickup_window}
               </span>
               <Link className="btn btn-primary btn-small" to={`/?area=${l.area_id}&shop=${l.shop_id}`}>
                 {t('Order for Pickup')}</Link>
@@ -259,7 +259,7 @@ function RequestForm({
       <h2 id="ask-form-title" className="span-all">{t('Post what you need')}</h2>
       <div className="ai-fill span-all">
         <label htmlFor="ai-fill-input">
-          <SparkIcon size={18} />{' '}{t('Describe it in your words (English or Telugu)')}</label>
+          <SparkIcon size={18} />{' '}{t('Describe it in your words (English, Telugu or Hindi)')}</label>
         <div className="ai-fill-row">
           <input
             id="ai-fill-input"

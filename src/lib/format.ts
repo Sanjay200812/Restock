@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { currentLang, t } from './i18n';
 import type { CancelReason, Condition, Deal, DealStatus } from './types';
 
 const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
@@ -136,7 +136,9 @@ export function priceError(raw: string): string | null {
 }
 
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const locale = { en: 'en-IN', te: 'te-IN-u-nu-latn', hi: 'hi-IN-u-nu-latn' }[currentLang()];
+  // Telugu and Hindi use the 24-hour clock, so no English AM/PM appears.
+  return new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', ...(currentLang() === 'en' ? {} : { hourCycle: 'h23' as const }) });
 }
 
 /** Turn a database / network error into something a shop owner can read. */

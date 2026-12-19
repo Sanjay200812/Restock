@@ -241,7 +241,7 @@ function AreaPicker({
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const shown = areas
-    .filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .filter((a) => [a.name, a.name_en ?? ''].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())))
     .map((a) => ({
       a,
       km: here && a.latitude != null && a.longitude != null ? distanceKm(here, { lat: a.latitude, lng: a.longitude }) : null,
@@ -435,7 +435,7 @@ function StoreGrid({ stores, areaName, onOpen }: { stores: StoreSummary[]; areaN
                   </span>
                   <span className="store-title">
                     <span className="tile-title">{shop.name}</span>
-                    <span className="store-meta">{look.label}</span>
+                    <span className="store-meta">{t(look.label)}</span>
                   </span>
                 </span>
                 <span className="store-preview">{preview.length ? preview.join(' · ') : t('No stock listed yet')}</span>
@@ -514,7 +514,7 @@ function Inventory({
         <div>
           <h2>{seller?.name ?? t('Store')}</h2>
           <p className="banner-sub">
-            {look.label} · {areaName}
+            {t(look.label)} · {areaName}
           </p>
         </div>
       </div>
@@ -604,7 +604,7 @@ function Inventory({
               </p>
               <h3>{l.name}</h3>
               <p className="good-price">
-                {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{l.unit}</span>
+                {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{t(l.unit)}</span>
               </p>
               <dl className="facts">
                 <div>
@@ -729,7 +729,7 @@ function OrderDialog({
           noValidate
         >
           <p>
-            {plural(listing.quantity_available, listing.unit)}{' '}{t('available at')}{' '}{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{listing.unit}.
+            {plural(listing.quantity_available, listing.unit)}{' '}{t('available at')}{' '}{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{t(listing.unit)}.
           </p>
           <Field label={t('How many {unit}?', { unit: t(unitPlural(listing.unit)) })} htmlFor="order-qty" error={qty !== '' ? qErr : null}>
             <input
@@ -765,7 +765,7 @@ function OrderDialog({
           <dl className="review">
             <div><dt>{t('Item')}</dt><dd>{listing.name}</dd></div>
             <div><dt>{t('Quantity')}</dt><dd>{plural(n, listing.unit)}</dd></div>
-            <div><dt>{t('Price')}</dt><dd>{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{listing.unit}</dd></div>
+            <div><dt>{t('Price')}</dt><dd>{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{t(listing.unit)}</dd></div>
             <div><dt>{t('Total')}</dt><dd><strong data-testid="review-total">{formatRupees(total)}</strong></dd></div>
             <div><dt>{t('Seller')}</dt><dd>{sellerName}, {areaName}</dd></div>
             <div><dt>{t('Pickup window')}</dt><dd>{listing.pickup_window}</dd></div>

@@ -68,7 +68,7 @@ export default function ListStock({ shop }: { shop: Shop }) {
                 <h3>{l.name}</h3>
                 <p className="muted">
                   {areas.data?.find((a) => a.id === l.area_id)?.name} · {t(conditionLabels[l.condition])} ·{' '}
-                  {formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}{l.unit}
+                  {formatRupees(l.price_per_unit)}{' '}{t('per')}{' '}{t(l.unit)}
                 </p>
                 <dl className="facts">
                   <div><dt>{t('On hand')}</dt><dd>{plural(l.quantity_on_hand, l.unit)}</dd></div>

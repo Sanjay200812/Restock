@@ -48,8 +48,22 @@ const TELUGU: Record<string, string> = {
   biyyam: 'rice', nune: 'oil', chakkera: 'sugar', uppu: 'salt', pappu: 'dal', 'kandi pappu': 'toor dal',
   'pesara pappu': 'moong dal', 'minapa pappu': 'urad dal', 'tea podi': 'tea powder', podi: 'powder', palu: 'milk',
   karam: 'chilli powder', pasupu: 'turmeric', gulla: 'eggs', 'godhuma pindi': 'wheat flour', ravva: 'rava',
+  // Hindi in English letters
+  chawal: 'rice', chaval: 'rice', tel: 'oil', cheeni: 'sugar', chini: 'sugar', namak: 'salt', aata: 'atta', atta: 'atta',
+  sabun: 'soap', doodh: 'milk', 'chai patti': 'tea powder', haldi: 'turmeric', 'lal mirch': 'chilli powder', ande: 'eggs', sooji: 'rava',
 };
-const FILLER = /\b(i|we|me|my|need|needs|want|wants|wanted|please|pls|plz|give|get|buy|send|some|of|the|a|an|for|urgent|urgently|today|now|kavali|kaavali|required|require|looking|have|has|any|is|there|available|stock|shop|shops|near|nearby|in|at|to|and|with)\b/gi;
+
+/** Words typed in Telugu or Hindi script: items, units and filler words. */
+const SCRIPT: Record<string, string> = {
+  'బియ్యం': 'rice', 'నూనె': 'oil', 'చక్కెర': 'sugar', 'ఉప్పు': 'salt', 'పప్పు': 'dal', 'పాలు': 'milk', 'సబ్బు': 'soap',
+  'టీ': 'tea', 'పొడి': 'powder', 'కారం': 'chilli powder', 'పసుపు': 'turmeric', 'గుడ్లు': 'eggs', 'రవ్వ': 'rava', 'అటుకులు': 'atukulu',
+  'కిలో': 'kg', 'కిలోలు': 'kg', 'లీటరు': 'litre', 'లీటర్లు': 'litre', 'ప్యాక్': 'pack', 'ప్యాక్‌లు': 'pack', 'బాక్సులు': 'box', 'బాక్స్': 'box',
+  'కావాలి': '', 'నాకు': '', 'మాకు': '', 'కొంచెం': '',
+  'चावल': 'rice', 'तेल': 'oil', 'चीनी': 'sugar', 'नमक': 'salt', 'दाल': 'dal', 'आटा': 'atta', 'साबुन': 'soap', 'दूध': 'milk',
+  'चाय': 'tea', 'पत्ती': 'powder', 'हल्दी': 'turmeric', 'मिर्च': 'chilli powder', 'अंडे': 'eggs', 'सूजी': 'rava', 'पोहा': 'poha',
+  'किलो': 'kg', 'लीटर': 'litre', 'पैक': 'pack', 'बॉक्स': 'box', 'चाहिए': '', 'मुझे': '', 'हमें': '', 'को': '', 'का': '', 'की': '',
+};
+const FILLER = /\b(i|we|me|my|need|needs|want|wants|wanted|please|pls|plz|give|get|buy|send|some|of|the|a|an|for|urgent|urgently|today|now|kavali|kaavali|naaku|naku|maaku|chahiye|chaiye|mujhe|hume|humein|hamein|ko|ka|ki|ke|aur|required|require|looking|have|has|any|is|there|available|stock|shop|shops|near|nearby|in|at|to|and|with)\b/gi;
 
 /**
  * Reads "I need 10 kg sona masoori rice" without the AI service, so the box still
@@ -57,6 +71,8 @@ const FILLER = /\b(i|we|me|my|need|needs|want|wants|wanted|please|pls|plz|give|g
  */
 export function guessIntent(question: string) {
   let text = ' ' + question.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s.-]/gu, ' ') + ' ';
+  // Script words are whole words between spaces (\b only works for English letters).
+  text = text.split(/\s+/).map((w) => (w in SCRIPT ? SCRIPT[w] : w)).join(' ');
   for (const [te, en] of Object.entries(TELUGU).sort((a, b) => b[0].length - a[0].length)) text = text.replace(new RegExp(`\\b${te}\\b`, 'g'), en);
   let quantity = 1;
   let unit = '';
