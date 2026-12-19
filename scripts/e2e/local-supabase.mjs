@@ -345,6 +345,19 @@ async function selectRows(client, table, url) {
       where.push(`${ident(k)}::text = any($${args.length}::text[])`);
       continue;
     }
+    const like = v.match(/^ilike\.(.*)$/);
+    if (like) {
+      args.push(like[1].replace(/\*/g, '%'));
+      where.push(`${ident(k)}::text ilike $${args.length}`);
+      continue;
+    }
+    if (k === 'or') {
+      // or=(name.ilike.%a%,name.ilike.%b%)
+      const parts = v.replace(/^\(|\)$/g, '').split(',').map((x) => x.match(/^([a-z_]+)\.ilike\.(.*)$/));
+      if (parts.some((x) => !x)) throw fail(400, `unsupported filter ${k}=${v}`);
+      where.push('(' + parts.map((x) => { args.push(x[2].replace(/\*/g, '%')); return `${ident(x[1])}::text ilike $${args.length}`; }).join(' or ') + ')');
+      continue;
+    }
     const m = v.match(/^(eq|neq|gt|gte|lt|lte)\.(.*)$/);
     if (!m) throw fail(400, `unsupported filter ${k}=${v}`);
     args.push(m[2]);

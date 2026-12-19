@@ -34,8 +34,11 @@ async function callAssistant(key: string, token?: string) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('stock assistant API', () => {
-  it('returns an honest setup message when the key is missing', async () => {
-    expect(await callAssistant('')).toMatchObject({ status: 503, payload: { error: expect.stringContaining('not set up') } });
+  it('without a Gemini key the built-in reader still answers, and Google is never called', async () => {
+    const upstream = vi.fn();
+    vi.stubGlobal('fetch', upstream);
+    expect(await callAssistant('')).toMatchObject({ status: 200, payload: { query: 'takeaway boxes', quantity: 8, unit: 'pack' } });
+    expect(upstream).not.toHaveBeenCalled();
   });
   it('works signed out, and still answers when Gemini fails', async () => {
     const upstream = vi.fn(async () => new Response('{"error":"model not found"}', { status: 404 }));

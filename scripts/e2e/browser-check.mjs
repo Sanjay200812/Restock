@@ -158,6 +158,27 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('heading', { name: 'Stores in Narasaraopet' }).waitFor();
   expect(true, 'the area can also be chosen by hand');
 
+  // Search, back from a store keeps the search; no results offers next steps.
+  const searchBox = page.getByRole('main').getByRole('searchbox', { name: /Search items in/ });
+  await searchBox.fill('takeaway');
+  await page.getByRole('heading', { name: /Results for “takeaway”/ }).waitFor();
+  await page.getByRole('button', { name: /Takeaway boxes/ }).first().click();
+  await page.getByRole('button', { name: /All stores in Narasaraopet/ }).click();
+  expect((await searchBox.inputValue()) === 'takeaway', 'going back from a store keeps the search');
+  await searchBox.fill('zzzz');
+  await page.getByRole('link', { name: 'Request this item' }).waitFor();
+  expect(await page.getByRole('link', { name: 'Request this item' }).isVisible() && await page.getByRole('button', { name: 'Try another area' }).isVisible(), 'no results offers Request this item and Try another area');
+  await searchBox.fill('');
+
+  // Ask AI works signed out (built-in reader here; Gemini on the live site).
+  await page.getByRole('main').getByRole('button', { name: 'Ask AI' }).click();
+  await page.getByLabel('What do you need?').fill('I need 8 packs of takeaway boxes');
+  await page.getByRole('button', { name: 'Find stock' }).click();
+  const aiBox = page.getByRole('dialog', { name: 'Ask AI' });
+  await aiBox.getByText(/match(es)? for/).waitFor();
+  expect(await aiBox.getByText('Takeaway boxes').first().isVisible(), 'Ask AI finds takeaway boxes for a signed-out visitor');
+  await aiBox.getByRole('button', { name: 'Close' }).click();
+
   const n = label === 'desktop' ? '1' : '2';
   const fillBusiness = async (name, area, address) => {
     await page.getByLabel('Business name').fill(name);
@@ -467,6 +488,7 @@ try {
       VITE_SUPABASE_URL: 'http://127.0.0.1:54331',
       VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_test_only',
       SUPABASE_SECRET_KEY: 'sb_secret_local_test_only',
+      GEMINI_API_KEY: '', // the AI box uses its built-in reader in this check
     }, /Local:/),
   );
   // PW_CHANNEL=msedge (or chrome) uses an installed browser instead of a Playwright download.

@@ -81,9 +81,7 @@ export function stockAssistant(config: Config) {
       res.end(JSON.stringify(body));
     };
     if (req.method !== 'POST') return send(405, { error: 'Use POST.' });
-    if (!config.geminiKey || !config.url || !config.publishableKey) {
-      return send(503, { error: 'AI search is not set up yet. You can still use Find Stock.' });
-    }
+    // Without GEMINI_API_KEY the built-in reader answers on its own.
     const token = req.headers.authorization?.match(/^Bearer ([^\s]+)$/i)?.[1];
     if (token && token.length > 8192) return send(401, { error: 'Sign in again to use AI search.' });
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
@@ -113,7 +111,7 @@ export function stockAssistant(config: Config) {
       // Signed-in shops get 8 questions a minute; visitors 4 per connection.
       let who = '';
       let limit = 4;
-      if (token) {
+      if (token && config.url && config.publishableKey) {
         const supabase = createClient(config.url, config.publishableKey, {
           auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
         });
@@ -133,17 +131,21 @@ export function stockAssistant(config: Config) {
       }
       budget.count += 1;
       budgets.set(who, budget);
-      const models = [...new Set([config.model, ...DEFAULT_MODELS].filter(Boolean))];
+      const models = config.geminiKey ? [...new Set([config.model, ...DEFAULT_MODELS].filter(Boolean))] : [];
       let raw: string | undefined;
       let busy = false;
+      // At most about 12 seconds on Google in total, then the built-in reader answers.
+      const deadline = Date.now() + 12_000;
       for (const model of models) {
+        const left = deadline - Date.now();
+        if (left < 1_500) break;
         try {
           const response = await fetch(
             'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiKey },
-              signal: AbortSignal.timeout(12_000),
+              signal: AbortSignal.timeout(Math.min(8_000, left)),
               body: JSON.stringify({
                 systemInstruction: { parts: [{ text: INSTRUCTION }] },
                 contents: [{ role: 'user', parts: [{ text: question }] }],

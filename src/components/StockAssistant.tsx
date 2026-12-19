@@ -34,6 +34,7 @@ export function StockAssistant(props: Props) {
 
 export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Props & { onClose: () => void }) {
   const { session, shop } = useSession();
+  const signedIn = Boolean(session);
   const basket = useBasket();
   const open = true;
   const [question, setQuestion] = useState('');
@@ -81,19 +82,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
     <>
       {open && (
         <Modal title="Ask AI" onClose={close}>
-          {!session ? (
-            <div className="stock-ai-form">
-              <p>Tell the assistant what you need, like “10 kg rice” or “50 paper cups”, and it finds the stores in {areaName} that have it.</p>
-              <div className="stack-actions">
-                <Link className="btn btn-primary" to="/signin">
-                  Sign in to ask
-                </Link>
-                <Link className="btn btn-ghost" to="/signup">
-                  Create account
-                </Link>
-              </div>
-            </div>
-          ) : (
+          {
             <form className="stock-ai-form" onSubmit={submit}>
               <p>
                 Find stock in <strong>{areaName}</strong>. Ask in English or Telugu.
@@ -156,6 +145,11 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                                 {shopName} · {formatRupees(Number(row.price_per_unit))} per {row.unit} · {plural(Number(row.quantity_available), row.unit)} available
                               </span>
                               <div className="stack-actions">
+                                {!signedIn && (
+                                  <Link className="btn btn-secondary btn-small" to="/signin" onClick={close}>
+                                    Sign in to order
+                                  </Link>
+                                )}
                                 {!own && shop && (
                                   <button
                                     type="button"
@@ -185,7 +179,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                   ))}
               </div>
             </form>
-          )}
+          }
         </Modal>
       )}
     </>

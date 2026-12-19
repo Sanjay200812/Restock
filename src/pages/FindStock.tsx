@@ -51,7 +51,10 @@ export default function FindStock() {
     rememberArea(id);
     setParams({ area: id });
   };
-  const openShop = (id: string, q?: string) => setParams(q ? { area: areaId, shop: id, q } : { area: areaId, shop: id });
+  // "s" is what you typed in the area search; it is kept while you look at a store.
+  const typed = params.get('s') ?? '';
+  const openShop = (id: string, q?: string) =>
+    setParams({ area: areaId, shop: id, ...(q ? { q } : {}), ...(typed ? { s: typed } : {}) });
 
   async function locate(list: Area[], fallback: boolean) {
     setLocating({ state: 'busy' });
@@ -121,7 +124,8 @@ export default function FindStock() {
           key={areaId}
           areaId={areaId}
           areaName={area?.name ?? ''}
-          initialQuery={params.get('q') ?? ''}
+          initialQuery={typed}
+          onSearch={(text) => setParams(text ? { area: areaId, s: text } : { area: areaId }, { replace: true })}
           categories={categories.data ?? []}
           onOpen={openShop}
           onOtherArea={() => setPicking(true)}
@@ -136,7 +140,7 @@ export default function FindStock() {
           initialSearch={params.get('q') ?? ''}
           categories={categories.data ?? []}
           // Back to the store list keeps what you searched for ("rice" stays in the box).
-          onBack={() => setParams(params.get('q') ? { area: areaId, q: params.get('q')! } : { area: areaId })}
+          onBack={() => setParams(typed ? { area: areaId, s: typed } : { area: areaId })}
         />
       )}
 
@@ -283,10 +287,12 @@ function AreaHome({
   categories,
   onOpen,
   onOtherArea,
+  onSearch,
 }: {
   areaId: string;
   areaName: string;
   initialQuery: string;
+  onSearch: (text: string) => void;
   categories: Category[];
   onOpen: (shopId: string, q?: string) => void;
   onOtherArea: () => void;
@@ -314,7 +320,15 @@ function AreaHome({
         <label className="search-box search-main">
           <SearchIcon size={20} />
           <span className="sr-only">Search items in {areaName}</span>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rice, oil, soap…" />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              onSearch(e.target.value.trim());
+            }}
+            placeholder="Search rice, oil, soap…"
+          />
         </label>
         <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} />
       </div>
