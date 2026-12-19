@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { guessIntent, parseStockIntent, stockAssistant, thinkingFor } from '../../api/stock-assistant';
-import { filterStockResults } from '../../src/lib/stockAssistant';
+import { filterStockResults, ownWords } from '../../src/lib/stockAssistant';
 
 describe('stock assistant', () => {
   it('accepts validated search intent and strips wildcard characters', () => {
@@ -78,5 +78,12 @@ describe('stock assistant API', () => {
       status: 200, payload: { query: 'takeaway boxes', quantity: 8, unit: 'pack' },
     });
     expect(upstream).toHaveBeenCalledTimes(2);
+  });
+});
+describe('own words', () => {
+  it('keeps the item words the shopper typed and drops filler and units', () => {
+    expect(ownWords('need atukulu')).toEqual(['atukulu']);
+    expect(ownWords('naaku 5 kg sona masoori kavali')).toEqual(['sona', 'masoori']);
+    expect(ownWords('I need 10 kg')).toEqual([]);
   });
 });

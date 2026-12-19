@@ -32,6 +32,19 @@ export function filterStockResults(rows: AssistantListing[], intent: StockIntent
     .slice(0, 6);
 }
 
+const FILLER = new Set(
+  'need needs want wants have has get buy order looking for some the and with any please urgent urgently today kavali kaavali కావాలి naaku naku maaku maku ivvandi undi unda kg kgs gram grams litre litres liter liters ltr ml pack packs packet packets piece pieces pcs box boxes bag bags bottle bottles dozen'.split(' '),
+);
+
+/** Item words from the shopper's own question: letters only, 4+ long, no filler or units. */
+export function ownWords(question: string): string[] {
+  const out = question
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}]+/u)
+    .filter((w) => w.length >= 4 && !FILLER.has(w));
+  return [...new Set(out)].slice(0, 5);
+}
+
 export async function askStockAssistant(question: string, areaId: string, signal: AbortSignal) {
   const { data: { session } } = await db().auth.getSession();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -68,6 +81,11 @@ export async function askStockAssistant(question: string, areaId: string, signal
   let lookup = base();
   for (const word of words) lookup = lookup.ilike('name', '%' + safe(word) + '%');
   let { data, error } = await lookup.abortSignal(signal);
+  // Then the shopper's own words ("atukulu" finds "Atukulu (poha)" even when the AI said "flattened rice").
+  if (!error && !data?.length) {
+    const own = ownWords(question).filter((w) => !words.some((x) => x.toLowerCase() === w));
+    if (own.length) ({ data, error } = await base().or(own.map((w) => `name.ilike.%${w}%`).join(',')).abortSignal(signal));
+  }
   if (!error && !data?.length && words.length > 1) {
     const loose = words.map(safe).filter((w) => w.length >= 3);
     if (loose.length) ({ data, error } = await base().or(loose.map((w) => `name.ilike.%${w}%`).join(',')).abortSignal(signal));
