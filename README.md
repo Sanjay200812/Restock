@@ -16,7 +16,7 @@ Built with React, TypeScript, Vite and Supabase (PostgreSQL, Auth and Row Level 
 | --- | --- |
 | **Find Stock** (start screen) | Area → stores → stock and wants. On the first visit the browser is asked for its location and the nearest area (Guntur, Narasaraopet or Mothadaka) opens; the position is compared with the town centres in the browser and never sent anywhere. Area chips let you pick by hand, and the last choice is remembered. Each store card shows its type, a few items and how many it has in stock; the store page shows what it **wants** (open requests, signed-in shops only) and its stock, only for that area. Search and filter by category. **Order for Pickup** asks for a quantity, then shows a review (total, seller, pickup window) before you place the order. **Offer Swap** offers some of your own listed stock instead of paying. |
 | **List Extra Stock** | List an item (name, category, condition, area, quantity, unit, price, pickup window, notes). Edit or remove your own listings only. You can't cut stock below what is already held for pickup. |
-| **Ask for Stock** | Post a shortage (item, category, area, quantity, unit, needed-by). StockLoop shows listings from other shops with the same item name (ignoring case and extra spaces), category, unit and area, and enough available stock. Pickup windows are shown for you to read. StockLoop does **not** check them against your needed-by time. Posting a request does not place an order. |
+| **Request an Item** | Post a shortage (item, category, area, quantity, unit, needed-by). StockLoop shows listings from other shops with the same item name (ignoring case and extra spaces), category, unit and area, and enough available stock. Pickup windows are shown for you to read. StockLoop does **not** check them against your needed-by time. Posting a request does not place an order. |
 | **My Deals** | Four tabs: **Orders to Your Shop**, **Orders You Sent**, **Ready for Pickup** and **Past Deals**. Each deal shows its status (⏳ Waiting for Seller → 📦 Held for Pickup → ✔ Picked Up, or ✖ Cancelled) and who needs to act next. Completed sales (picked-up orders you sold) are shown apart from pending orders and swaps. |
 
 The top bar shows the StockLoop logo and name, the menu and which shop is signed in. On phones and tablets (below 1100 px wide) the menu moves into a side menu opened with the ☰ button; it also holds Create account, Sign in and Sign out. Layouts are checked at 360, 390, 768, 1024, 1100, 1280 and 1536 px wide. The sign-in and account pages (`/signin`, `/signup`, `/setup`, `/verify-mobile`, `/forgot-password`, `/reset-password`) show only the logo: no menu and no other options.
@@ -227,7 +227,7 @@ They cover:
 - shops ordering their own listings
 - edits that would go below held stock
 - access between shops: who can see and act on deals, blocked direct table writes, signed-out users and users with no shop
-- Ask for Stock matching
+- Request an Item matching
 
 ### Browser check (optional)
 
@@ -241,7 +241,7 @@ They cover:
 supabase/migrations/   versioned SQL: schema, RLS, inventory functions
 supabase/seed.sql      fictional demo data (kept separate from the migrations)
 src/lib/               Supabase client, API calls, formatting, deal grouping
-src/pages/             Find Stock, List Extra Stock, Ask for Stock, My Deals, sign-in, shop setup
+src/pages/             Find Stock, List Extra Stock, Request an Item, My Deals, sign-in, shop setup
 tests/unit/            pure logic tests
 tests/db/              database rule tests and the local Supabase stand-in
 scripts/e2e/           optional browser check

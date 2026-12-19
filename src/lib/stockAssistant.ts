@@ -34,10 +34,11 @@ export function filterStockResults(rows: AssistantListing[], intent: StockIntent
 
 export async function askStockAssistant(question: string, areaId: string, signal: AbortSignal) {
   const { data: { session } } = await db().auth.getSession();
-  if (!session) throw new Error('Sign in to use AI search.');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (session) headers.Authorization = 'Bearer ' + session.access_token;
   const res = await fetch('/api/stock-assistant', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+    headers,
     body: JSON.stringify({ question }),
     signal,
   });

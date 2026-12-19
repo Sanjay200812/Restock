@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccountSwitcher } from './components/AccountSwitcher';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { isConfigured } from './lib/supabase';
 import { useSession } from './lib/session';
@@ -98,7 +99,7 @@ function AuthHeader() {
 const MENU: { to: string; label: string; Icon: typeof SearchIcon; end?: boolean }[] = [
   { to: '/', label: 'Find Stock', Icon: SearchIcon, end: true },
   { to: '/list', label: 'List Extra Stock', Icon: BoxIcon },
-  { to: '/ask', label: 'Ask for Stock', Icon: ListIcon },
+  { to: '/ask', label: 'Request an Item', Icon: ListIcon },
   { to: '/deals', label: 'My Deals', Icon: DealsIcon },
 ];
 
@@ -260,6 +261,7 @@ function AccountMenu() {
           <Link role="menuitem" to="/contact">
             <MailIcon size={18} /> Contact us
           </Link>
+          <AccountSwitcher itemRole="menuitem" onDone={() => setOpen(false)} />
           <button
             type="button"
             role="menuitem"
@@ -339,6 +341,7 @@ function SideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
           </NavLink>
         </nav>
         <div className="drawer-foot">
+          {session && <AccountSwitcher onDone={onClose} />}
           {session ? (
             <button
               type="button"
@@ -381,7 +384,7 @@ function Footer() {
           <h2>Shop</h2>
           <Link to="/">Find Stock</Link>
           <Link to="/list">List Extra Stock</Link>
-          <Link to="/ask">Ask for Stock</Link>
+          <Link to="/ask">Request an Item</Link>
         </nav>
         <nav aria-label="Your account">
           <h2>Your account</h2>

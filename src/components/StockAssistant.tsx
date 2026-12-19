@@ -18,14 +18,14 @@ type Result = Awaited<ReturnType<typeof askStockAssistant>>;
  */
 type Props = { areaId: string; areaName: string; onOpen: (shopId: string, query: string) => void };
 
-/** Inline "Ask AI for Stock" button that opens the assistant. */
+/** Inline "Ask AI" button beside the search box. */
 export function StockAssistant(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="btn btn-ghost stock-ai-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <SparkIcon size={18} />
-        Ask AI for Stock
+        Ask AI
       </button>
       {open && <StockAssistantDialog {...props} onClose={() => setOpen(false)} />}
     </>
@@ -80,7 +80,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
   return (
     <>
       {open && (
-        <Modal title="Ask AI for Stock" onClose={close}>
+        <Modal title="Ask AI" onClose={close}>
           {!session ? (
             <div className="stock-ai-form">
               <p>Tell the assistant what you need, like “10 kg rice” or “50 paper cups”, and it finds the stores in {areaName} that have it.</p>
@@ -137,7 +137,7 @@ export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Prop
                   ) : result.rows.length === 0 ? (
                     <p className="note">
                       No store in {areaName} has {result.intent.quantity > 1 ? `${result.intent.quantity} ${result.intent.unit || ''} of ` : ''}“{result.intent.query}” right now. Try
-                      another word or a smaller quantity, or post it in <Link to="/ask">Ask for Stock</Link>.
+                      another word or a smaller quantity, or post it in <Link to="/ask">Request an Item</Link>.
                     </p>
                   ) : (
                     <>

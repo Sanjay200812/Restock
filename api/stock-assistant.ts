@@ -36,8 +36,40 @@ const INSTRUCTION = [
   'If the request is not about buying stock, or no item is named, return query "".',
 ].join(' ');
 
-/** Fast models first; the next one is tried if one is slow or unavailable. */
-export const DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+/** Fast models first; the next one is tried if one is slow, retired or unavailable. */
+export const DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+
+/** Gemini 3 models take thinkingLevel; older ones refuse it, so it is sent only to 3.x. */
+export function thinkingFor(model: string): Record<string, unknown> {
+  return /^gemini-3\.[0-7]/.test(model) ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {};
+}
+
+const TELUGU: Record<string, string> = {
+  biyyam: 'rice', nune: 'oil', chakkera: 'sugar', uppu: 'salt', pappu: 'dal', 'kandi pappu': 'toor dal',
+  'pesara pappu': 'moong dal', 'minapa pappu': 'urad dal', 'tea podi': 'tea powder', podi: 'powder', palu: 'milk',
+  karam: 'chilli powder', pasupu: 'turmeric', gulla: 'eggs', 'godhuma pindi': 'wheat flour', ravva: 'rava',
+};
+const FILLER = /\b(i|we|me|my|need|needs|want|wants|wanted|please|pls|plz|give|get|buy|send|some|of|the|a|an|for|urgent|urgently|today|now|kavali|kaavali|required|require|looking|have|has|any|is|there|available|stock|shop|shops|near|nearby|in|at|to|and|with)\b/gi;
+
+/**
+ * Reads "I need 10 kg sona masoori rice" without the AI service, so the box still
+ * works when Gemini is down or busy: number, unit, then the item words.
+ */
+export function guessIntent(question: string) {
+  let text = ' ' + question.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s.-]/gu, ' ') + ' ';
+  for (const [te, en] of Object.entries(TELUGU).sort((a, b) => b[0].length - a[0].length)) text = text.replace(new RegExp(`\\b${te}\\b`, 'g'), en);
+  let quantity = 1;
+  let unit = '';
+  const unitWords = [...UNITS, ...Object.keys(UNIT_ALIASES)].sort((a, b) => b.length - a.length).join('|');
+  const m = text.match(new RegExp(`(\\d{1,6})\\s*(${unitWords})?\\b`));
+  if (m) {
+    quantity = Math.max(1, Math.min(100000, Number(m[1])));
+    if (m[2]) unit = UNITS.includes(m[2]) ? m[2] : UNIT_ALIASES[m[2]] ?? '';
+    text = text.replace(m[0], ' ');
+  }
+  const query = text.replace(FILLER, ' ').replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return { query, quantity, unit };
+}
 
 export function stockAssistant(config: Config) {
   const budgets = new Map<string, { count: number; expires: number }>();
@@ -53,7 +85,7 @@ export function stockAssistant(config: Config) {
       return send(503, { error: 'AI search is not set up yet. You can still use Find Stock.' });
     }
     const token = req.headers.authorization?.match(/^Bearer ([^\s]+)$/i)?.[1];
-    if (!token || token.length > 8192) return send(401, { error: 'Sign in to use AI search.' });
+    if (token && token.length > 8192) return send(401, { error: 'Sign in again to use AI search.' });
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
       return send(415, { error: 'Expected JSON.' });
     }
@@ -78,19 +110,29 @@ export function stockAssistant(config: Config) {
       return send(400, { error: 'Enter a stock question under 300 characters.' });
     }
     try {
-      const supabase = createClient(config.url, config.publishableKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      });
-      const { data, error } = await supabase.auth.getUser(token);
-      if (error || !data.user) return send(401, { error: 'Sign in again to use AI search.' });
+      // Signed-in shops get 8 questions a minute; visitors 4 per connection.
+      let who = '';
+      let limit = 4;
+      if (token) {
+        const supabase = createClient(config.url, config.publishableKey, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        });
+        const { data, error } = await supabase.auth.getUser(token);
+        if (error || !data.user) return send(401, { error: 'Sign in again to use AI search.' });
+        who = data.user.id;
+        limit = 8;
+      } else {
+        const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+        who = 'ip:' + (fwd || req.socket?.remoteAddress || 'unknown');
+      }
       const now = Date.now();
       for (const [key, state] of budgets) if (state.expires <= now) budgets.delete(key);
-      const budget = budgets.get(data.user.id) ?? { count: 0, expires: now + 60_000 };
-      if (budget.count >= 8 || budgets.size >= 2000 && !budgets.has(data.user.id)) {
+      const budget = budgets.get(who) ?? { count: 0, expires: now + 60_000 };
+      if (budget.count >= limit || budgets.size >= 2000 && !budgets.has(who)) {
         return send(429, { error: 'Too many requests. Try again in a minute.' });
       }
       budget.count += 1;
-      budgets.set(data.user.id, budget);
+      budgets.set(who, budget);
       const models = [...new Set([config.model, ...DEFAULT_MODELS].filter(Boolean))];
       let raw: string | undefined;
       let busy = false;
@@ -113,30 +155,37 @@ export function stockAssistant(config: Config) {
                     required: ['query', 'quantity', 'unit'],
                     properties: { query: { type: 'STRING' }, quantity: { type: 'INTEGER' }, unit: { type: 'STRING' } },
                   },
-                  ...(/flash-lite|3\.[0-9]/.test(model) && !/3\.8/.test(model) ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}),
+                  ...thinkingFor(model),
                 },
               }),
             },
           );
           if (!response.ok) {
             busy = busy || response.status === 429;
+            console.error('stock-assistant:', model, response.status, (await response.text()).slice(0, 200));
             continue;
           }
           const body = await response.json();
           raw = body.candidates?.[0]?.content?.parts?.find((part: { text?: string; thought?: boolean }) => part.text && !part.thought)?.text;
           if (typeof raw === 'string') break;
-        } catch {
+        } catch (e) {
           // Timed out or network error: try the next model.
+          console.error('stock-assistant:', model, String(e).slice(0, 200));
         }
       }
-      if (typeof raw !== 'string') {
-        return busy
-          ? send(429, { error: 'AI search is busy. Try again in a minute, or use the search box.' })
-          : send(502, { error: 'AI search is unavailable right now. You can still use the search box.' });
+      if (typeof raw === 'string') {
+        try {
+          return send(200, parseStockIntent(raw));
+        } catch (e) {
+          console.error('stock-assistant: unreadable answer', String(e).slice(0, 100));
+        }
       }
-      return send(200, parseStockIntent(raw));
-    } catch {
-      return send(502, { error: 'AI search is unavailable. You can still use Find Stock.' });
+      // The AI service failed or answered badly: read the request ourselves.
+      void busy;
+      return send(200, guessIntent(question));
+    } catch (e) {
+      console.error('stock-assistant:', String(e).slice(0, 200));
+      return send(200, guessIntent(question));
     }
   };
 }

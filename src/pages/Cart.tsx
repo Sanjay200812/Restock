@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getCartListings, placeOrder, type ListingWithShop } from '../lib/api';
 import { useBasket } from '../lib/basket';
@@ -8,12 +8,12 @@ import { ErrorNote, Loading, SuccessNote } from '../components/ui';
 import { CartIcon, MinusIcon, PlusIcon, TrashIcon } from '../components/Icons';
 import type { Shop } from '../lib/types';
 
-type Result = { ok: string[]; failed: { name: string; reason: string }[] };
+type Result = { ok: string[]; failed: { name: string; reason: string }[]; stuck: string[] };
 
 /**
- * The cart: items from one or more stores. "Place orders" sends one order per
- * item; each store then accepts and holds its items, and you pay each store at
- * pickup.
+ * The cart: items from one or more stores. "Send requests" sends one order request
+ * per item; each store then accepts (and holds the stock) or declines, and you pay
+ * each store at pickup.
  */
 export default function Cart({ shop }: { shop: Shop }) {
   const { cart, setQuantity } = useBasket();
@@ -22,12 +22,15 @@ export default function Cart({ shop }: { shop: Shop }) {
   const [placing, setPlacing] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [note, setNote] = useState('');
+  // Items already sent in this visit. They never go out twice, even if removing
+  // them from the cart afterwards fails.
+  const sent = useRef(new Set<string>());
 
   const lines = useMemo(() => {
     const byId = new Map((listings.data ?? []).map((l) => [l.id, l]));
     return cart
       .map((c) => ({ qty: c.quantity, l: byId.get(c.listing_id) }))
-      .filter((x): x is { qty: number; l: ListingWithShop } => Boolean(x.l));
+      .filter((x): x is { qty: number; l: ListingWithShop } => Boolean(x.l) && !sent.current.has(x.l!.id));
   }, [cart, listings.data]);
 
   const groups = useMemo(() => {
@@ -45,15 +48,19 @@ export default function Cart({ shop }: { shop: Shop }) {
 
   async function placeAll() {
     setPlacing(true);
-    const r: Result = { ok: [], failed: [] };
+    const r: Result = { ok: [], failed: [], stuck: [] };
     for (const x of lines) {
+      if (sent.current.has(x.l.id)) continue;
       try {
         await placeOrder(x.l.id, x.qty, note.trim());
-        r.ok.push(x.l.name);
-        await setQuantity(x.l.id, 0);
       } catch (e) {
         r.failed.push({ name: x.l.name, reason: friendlyError(e) });
+        continue;
       }
+      sent.current.add(x.l.id);
+      r.ok.push(x.l.name);
+      // The request is sent; tidying the cart may fail, but it is hidden here either way.
+      if (!(await setQuantity(x.l.id, 0).catch(() => false))) r.stuck.push(x.l.name);
     }
     setResult(r);
     setPlacing(false);
@@ -64,13 +71,20 @@ export default function Cart({ shop }: { shop: Shop }) {
     <section className="page" aria-labelledby="cart-title">
       <header className="page-head">
         <h1 id="cart-title">Your cart</h1>
-        <p className="lead">Ordering as {shop.name}. Each store holds its items for you; pay each store at pickup.</p>
+        <p className="lead">Ordering as {shop.name}. Each store accepts or declines your request; pay each store at pickup.</p>
       </header>
 
       {result && result.ok.length > 0 && (
         <SuccessNote>
-          {plural(result.ok.length, 'order')} placed. Follow them in <Link to="/deals">My Deals</Link>.
+          {result.ok.length === 1 ? 'Request sent.' : `${result.ok.length} requests sent.`} Wait for the seller to accept; nothing is held until they do. Follow them in{' '}
+          <Link to="/deals">My Deals</Link>.
         </SuccessNote>
+      )}
+      {result && result.stuck.length > 0 && (
+        <ErrorNote>
+          Already sent, but still saved in your cart: {result.stuck.join(', ')}. Don't send {result.stuck.length === 1 ? 'it' : 'them'} again; remove from the cart
+          later.
+        </ErrorNote>
       )}
       {result?.failed.map((f) => (
         <ErrorNote key={f.name}>
@@ -159,7 +173,7 @@ export default function Cart({ shop }: { shop: Shop }) {
               <textarea id="cart-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. I will come after 5 pm" />
             </label>
             <button type="button" className="btn btn-primary btn-block" onClick={() => void placeAll()} disabled={placing || unavailable.length > 0}>
-              {placing ? 'Placing orders…' : `Place ${plural(lines.length, 'order')}`}
+              {placing ? 'Sending requests…' : lines.length === 1 ? 'Send request' : `Send ${lines.length} requests`}
             </button>
             <p className="muted small">StockLoop never takes payment. You pay each store in cash or UPI when you pick up.</p>
           </aside>

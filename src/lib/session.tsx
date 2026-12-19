@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { rememberAccount, savedAccounts, signOutAndSwitch } from './accounts';
 import type { Shop } from './types';
 
 interface SessionState {
@@ -30,7 +31,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .select('shops(id, name, area_id)')
       .eq('user_id', s.user.id)
       .maybeSingle();
-    setShop(((data as unknown as { shops: Shop } | null)?.shops ?? null) as Shop | null);
+    const found = ((data as unknown as { shops: Shop } | null)?.shops ?? null) as Shop | null;
+    setShop(found);
+    // Keep the shop name and fresh sign-in of accounts saved for switching.
+    if (savedAccounts().length) rememberAccount(s, found?.name ?? null);
   }, []);
 
   useEffect(() => {
@@ -62,8 +66,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     shop,
     refreshShop: () => loadShop(session),
     signOut: async () => {
-      await supabase?.auth.signOut();
+      // With other accounts saved on this browser, the next one opens.
+      const switched = await signOutAndSwitch();
       setShop(null);
+      if (switched) window.location.assign('/');
     },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

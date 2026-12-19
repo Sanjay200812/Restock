@@ -24,10 +24,10 @@ export default function AskForStock({ shop }: { shop: Shop }) {
 
   return (
     <section aria-labelledby="ask-title">
-      <h1 id="ask-title">Ask for Stock</h1>
+      <h1 id="ask-title">Request an Item</h1>
       <div className="explain">
         <p>
-          <strong>Ask for Stock</strong> posts a shortage: “we need this”. StockLoop then shows matching items other shops have listed.
+          <strong>Request an Item</strong> posts what you need: “we need this”. StockLoop then shows matching items other shops have listed.
         </p>
         <p>
           It does not place an order. To buy an item that is already listed, use <strong>Order for Pickup</strong> in{' '}
@@ -172,7 +172,8 @@ function RequestForm({
   defaultAreaId: string;
   onSaved: (msg: string) => Promise<void>;
 }) {
-  const [itemName, setItemName] = useState('');
+  // "Request this item" on an empty search fills the item in.
+  const [itemName, setItemName] = useState(() => (new URLSearchParams(window.location.search).get('item') ?? '').slice(0, 120));
   const [category, setCategory] = useState('');
   const [areaId, setAreaId] = useState(defaultAreaId);
   const [quantity, setQuantity] = useState('');

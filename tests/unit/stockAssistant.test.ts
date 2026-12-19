@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
-import { parseStockIntent, stockAssistant } from '../../api/stock-assistant';
+import { guessIntent, parseStockIntent, stockAssistant, thinkingFor } from '../../api/stock-assistant';
 import { filterStockResults } from '../../src/lib/stockAssistant';
 
 describe('stock assistant', () => {
@@ -37,11 +37,25 @@ describe('stock assistant API', () => {
   it('returns an honest setup message when the key is missing', async () => {
     expect(await callAssistant('')).toMatchObject({ status: 503, payload: { error: expect.stringContaining('not set up') } });
   });
-  it('requires sign-in before making a Gemini request', async () => {
-    const upstream = vi.fn();
+  it('works signed out, and still answers when Gemini fails', async () => {
+    const upstream = vi.fn(async () => new Response('{"error":"model not found"}', { status: 404 }));
     vi.stubGlobal('fetch', upstream);
-    expect((await callAssistant('server-secret')).status).toBe(401);
-    expect(upstream).not.toHaveBeenCalled();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await callAssistant('server-secret');
+    expect(r).toMatchObject({ status: 200, payload: { query: 'takeaway boxes', quantity: 8, unit: 'pack' } });
+    // only Google was called, never Supabase, and no sign-in header went to Google
+    for (const [url] of upstream.mock.calls as unknown as [string][]) expect(url).toContain('generativelanguage.googleapis.com');
+  });
+  it('reads requests on its own when the AI is down', () => {
+    expect(guessIntent('I need 10 kg sona masoori rice')).toEqual({ query: 'sona masoori rice', quantity: 10, unit: 'kg' });
+    expect(guessIntent('5 litres sunflower oil kavali')).toEqual({ query: 'sunflower oil', quantity: 5, unit: 'litre' });
+    expect(guessIntent('biyyam 25 kgs')).toEqual({ query: 'rice', quantity: 25, unit: 'kg' });
+    expect(guessIntent('paper cups please')).toEqual({ query: 'paper cups', quantity: 1, unit: '' });
+  });
+  it('sends thinkingLevel only to Gemini 3 models', () => {
+    expect(thinkingFor('gemini-3.5-flash-lite')).toHaveProperty('thinkingConfig');
+    expect(thinkingFor('gemini-2.5-flash-lite')).toEqual({});
+    expect(thinkingFor('gemini-flash-lite-latest')).toEqual({});
   });
   it('passes only the stock question to Google, after verifying the signed-in user', async () => {
     const upstream = vi.fn(async (url: string, init: RequestInit) => {

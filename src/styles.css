@@ -755,3 +755,30 @@ html.auth-page body {
 .intro-skip:hover { background: #fff; }
 .intro-skip:focus-visible { outline: 3px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
 
+
+/* Several accounts on one browser */
+.avatar.avatar-small { width: 28px; height: 28px; font-size: 0.8rem; }
+.avatar.avatar-add { background: var(--brand-soft); color: var(--brand-dark); font-size: 1.1rem; }
+.acct-switch { border-top: 1px solid var(--line); margin-top: 0.3rem; padding-top: 0.3rem; }
+.acct-switch-title { margin: 0.2rem 0.7rem; }
+.acct-switch-row { display: flex; align-items: center; gap: 0.2rem; }
+.acct-switch-row .acct-switch-btn { flex: 1; min-width: 0; }
+.acct-switch-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.acct-switch-text strong, .acct-switch-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-switch-btn, .acct-switch-add, .acct-switch-forget {
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.7rem; min-height: 42px; border-radius: 10px;
+  font: inherit; font-weight: 500; color: var(--text); background: none; border: 0; cursor: pointer; text-align: left;
+}
+.acct-switch-add { width: 100%; color: var(--brand-dark); }
+.acct-switch-btn:hover, .acct-switch-add:hover, .acct-switch-forget:hover { background: var(--surface-2); }
+.acct-menu .acct-switch-forget, .acct-switch-forget { width: 36px; flex: none; justify-content: center; color: var(--muted); font-size: 1.2rem; padding: 0; }
+.drawer-foot .acct-switch { width: 100%; margin-bottom: 0.4rem; }
+.saved-accounts { display: grid; gap: 0.4rem; margin-bottom: 0.8rem; }
+.saved-accounts > p { margin: 0; }
+.saved-account {
+  display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.6rem 0.8rem; border-radius: var(--radius);
+  border: 1px solid var(--line); background: var(--surface); font: inherit; color: var(--text); cursor: pointer; text-align: left;
+}
+.saved-account:hover { border-color: var(--brand); background: var(--brand-soft); }
+.saved-account .acct-switch-text { flex: 1; }
+.saved-account-go { color: var(--brand-dark); font-weight: 600; }

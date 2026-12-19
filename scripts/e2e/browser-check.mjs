@@ -336,6 +336,29 @@ async function flow(browser, label, contextOptions, app) {
   await signInTab(googleUser, pw);
   await signedInAs(page, `Sattenapalli Stores ${label}`);
   expect(true, 'the Google account can also sign in with the password it chose');
+
+  // 0f. Two accounts in one browser: add Ravi Traders, switch back without a password,
+  // and signing out of one opens the other.
+  const accountMenu = async () => {
+    if (await openSideMenuIfNeeded(page)) return page.getByRole('dialog', { name: 'Menu' });
+    await page.getByTestId('signed-in-shop').click();
+    return page.getByRole('menu', { name: 'Account' });
+  };
+  await (await accountMenu()).getByText('Add another account').click();
+  await page.getByRole('heading', { name: 'Sign in to StockLoop' }).waitFor();
+  expect(await page.getByText('Signed in on this browser').isVisible(), 'the sign-in page lists the account that stays signed in');
+  await signInTab(emailUser, pw + '-3');
+  await signedInAs(page, `Ravi Traders ${label}`);
+  const twoAccounts = await accountMenu();
+  await twoAccounts.getByText(`Sattenapalli Stores ${label}`).waitFor();
+  await shot('0g-two-accounts');
+  await twoAccounts.getByText(`Sattenapalli Stores ${label}`).click();
+  await signedInAs(page, `Sattenapalli Stores ${label}`);
+  expect(true, 'a second account can be added and the first opened again without a password');
+  const menu = await accountMenu();
+  await menu.getByText('Sign out', { exact: true }).click();
+  await signedInAs(page, `Ravi Traders ${label}`);
+  expect(true, 'signing out of one account opens the other saved one');
   await signOut(page);
 
   // 1. Buyer: Mothadaka Cafe signs in with Google
@@ -366,7 +389,7 @@ async function flow(browser, label, contextOptions, app) {
   expect((await page.getByTestId('review-total').innerText()) === '₹800', 'review shows total ₹800');
   expect((await page.locator('dialog').innerText()).includes('Mon–Sat, 10am–6pm'), 'review shows the pickup window');
   await shot('3-review');
-  await page.getByRole('button', { name: 'Place order' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
   await page.getByText(/Order sent: Takeaway boxes — 8 packs for ₹800/).waitFor();
   expect(true, 'order placed: Waiting for Seller');
 

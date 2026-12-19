@@ -29,7 +29,7 @@ export function AiFab() {
         type="button"
         className="ai-fab"
         aria-haspopup="dialog"
-        aria-label="Ask AI for Stock"
+        aria-label="Ask AI"
         onClick={() => (area ? setOpen(true) : navigate('/'))}
       >
         <SparkIcon size={22} />

@@ -67,6 +67,15 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Focus returns to the button that opened the popup when it closes.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    opener.current = document.activeElement as HTMLElement | null;
+    return () => {
+      const back = opener.current;
+      if (back && document.contains(back)) setTimeout(() => back.focus(), 0);
+    };
+  }, []);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
@@ -74,8 +83,28 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       e.preventDefault();
       onClose();
     };
+    // Tab and Shift+Tab stay inside the popup.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !d) return;
+      const items = [...d.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !d.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !d.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     d?.addEventListener('cancel', onCancel);
-    return () => d?.removeEventListener('cancel', onCancel);
+    d?.addEventListener('keydown', onKey);
+    return () => {
+      d?.removeEventListener('cancel', onCancel);
+      d?.removeEventListener('keydown', onKey);
+    };
   }, [onClose]);
   return (
     <dialog ref={ref} className="modal" aria-labelledby={titleId}>

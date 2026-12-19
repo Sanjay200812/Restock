@@ -9,6 +9,7 @@ import { EMAIL_RE } from '../components/AccountForm';
 import { GoogleButton } from '../components/GoogleButton';
 import { ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
 import { PasswordInput } from '../components/PasswordInput';
+import { savedAccounts, switchToAccount } from '../lib/accounts';
 
 type Tab = 'email' | 'mobile';
 
@@ -159,6 +160,7 @@ export default function SignIn() {
           </button>
         </div>
 
+        <SavedAccountsList onError={setError} />
         <ErrorNote>{error}</ErrorNote>
         <SuccessNote>{info}</SuccessNote>
         {unconfirmed && (
@@ -222,5 +224,42 @@ export default function SignIn() {
         New to StockLoop? <Link to="/signup">Create account</Link>
       </p>
     </section>
+  );
+}
+
+/** Accounts already signed in on this browser: one tap to continue, no password. */
+function SavedAccountsList({ onError }: { onError: (m: string) => void }) {
+  const [list, setList] = useState(savedAccounts);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!list.length) return null;
+  return (
+    <div className="saved-accounts">
+      <p className="muted small">Signed in on this browser</p>
+      {list.map((a) => (
+        <button
+          key={a.userId}
+          type="button"
+          className="saved-account"
+          disabled={busy !== null}
+          onClick={async () => {
+            setBusy(a.userId);
+            if (await switchToAccount(a.userId)) {
+              window.location.assign('/');
+              return;
+            }
+            setBusy(null);
+            setList(savedAccounts());
+            onError('That account was signed out. Please sign in to it again below.');
+          }}
+        >
+          <span className="avatar avatar-small" aria-hidden="true">{(a.shopName || a.email || '?').charAt(0).toUpperCase()}</span>
+          <span className="acct-switch-text">
+            <strong>{a.shopName ?? 'StockLoop account'}</strong>
+            {a.email && <span className="muted small">{a.email}</span>}
+          </span>
+          <span className="saved-account-go">{busy === a.userId ? 'Opening…' : 'Continue'}</span>
+        </button>
+      ))}
+    </div>
   );
 }

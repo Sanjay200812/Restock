@@ -116,7 +116,17 @@ export default function FindStock() {
           onChoose={() => setPicking(true)}
         />
       )}
-      {areaId && !shopId && <AreaHome key={areaId} areaId={areaId} areaName={area?.name ?? ''} categories={categories.data ?? []} onOpen={openShop} />}
+      {areaId && !shopId && (
+        <AreaHome
+          key={areaId}
+          areaId={areaId}
+          areaName={area?.name ?? ''}
+          initialQuery={params.get('q') ?? ''}
+          categories={categories.data ?? []}
+          onOpen={openShop}
+          onOtherArea={() => setPicking(true)}
+        />
+      )}
       {areaId && shopId && (
         <Inventory
           key={shopId}
@@ -125,7 +135,8 @@ export default function FindStock() {
           shopId={shopId}
           initialSearch={params.get('q') ?? ''}
           categories={categories.data ?? []}
-          onBack={() => setParams({ area: areaId })}
+          // Back to the store list keeps what you searched for ("rice" stays in the box).
+          onBack={() => setParams(params.get('q') ? { area: areaId, q: params.get('q')! } : { area: areaId })}
         />
       )}
 
@@ -268,17 +279,21 @@ function AreaPicker({
 function AreaHome({
   areaId,
   areaName,
+  initialQuery,
   categories,
   onOpen,
+  onOtherArea,
 }: {
   areaId: string;
   areaName: string;
+  initialQuery: string;
   categories: Category[];
   onOpen: (shopId: string, q?: string) => void;
+  onOtherArea: () => void;
 }) {
   const { session } = useSession();
   const stores = useAsync(() => getStoresInArea(areaId, Boolean(session)), [areaId, Boolean(session)]);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQuery);
   const [cat, setCat] = useState('');
   const list = stores.data ?? [];
   const used = categories.filter((c) => list.some((s) => s.items.some((i) => i.category === c.slug)));
@@ -299,7 +314,7 @@ function AreaHome({
         <label className="search-box search-main">
           <SearchIcon size={20} />
           <span className="sr-only">Search items in {areaName}</span>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search rice, oil, soap… in ${areaName}`} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rice, oil, soap…" />
         </label>
         <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} />
       </div>
@@ -322,7 +337,7 @@ function AreaHome({
       ) : stores.error ? (
         <ErrorNote>{stores.error}</ErrorNote>
       ) : filtering ? (
-        <ItemResults matches={matches} query={q.trim()} areaName={areaName} onOpen={onOpen} />
+        <ItemResults matches={matches} query={q.trim()} areaName={areaName} onOpen={onOpen} onOtherArea={onOtherArea} />
       ) : (
         <StoreGrid stores={list} areaName={areaName} onOpen={onOpen} />
       )}
@@ -335,11 +350,13 @@ function ItemResults({
   query,
   areaName,
   onOpen,
+  onOtherArea,
 }: {
   matches: { i: StoreSummary['items'][number]; s: StoreSummary }[];
   query: string;
   areaName: string;
   onOpen: (shopId: string, q?: string) => void;
+  onOtherArea: () => void;
 }) {
   return (
     <div>
@@ -349,7 +366,15 @@ function ItemResults({
       </div>
       {!matches.length ? (
         <Empty title={`Nothing like that in ${areaName} right now.`}>
-          <p>Try another word, or ask for it in Ask for Stock so sellers can find you.</p>
+          <p>Post a request so nearby sellers can offer it, or look in another area.</p>
+          <div className="actions empty-actions">
+            <Link className="btn btn-primary" to={query ? `/ask?item=${encodeURIComponent(query)}` : '/ask'}>
+              Request this item
+            </Link>
+            <button type="button" className="btn btn-secondary" onClick={onOtherArea}>
+              Try another area
+            </button>
+          </div>
         </Empty>
       ) : (
         <ul className="result-list">
@@ -756,7 +781,7 @@ function OrderDialog({
               ← Change
             </button>
             <button type="button" className="btn btn-primary" onClick={submit} disabled={busy}>
-              {busy ? 'Placing order…' : 'Place order'}
+              {busy ? 'Sending request…' : 'Send request'}
             </button>
           </div>
         </div>
