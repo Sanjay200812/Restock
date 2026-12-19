@@ -1,7 +1,7 @@
 export type Condition = 'new' | 'like_new' | 'good' | 'used';
 export type DealKind = 'order' | 'swap';
 export type DealStatus = 'pending' | 'held' | 'picked_up' | 'cancelled';
-export type CancelReason = 'declined' | 'cancelled_by_buyer' | 'cancelled_by_seller';
+export type CancelReason = 'declined' | 'cancelled_by_buyer' | 'cancelled_by_seller' | 'expired';
 
 export interface Area {
   id: string;
@@ -95,6 +95,27 @@ export interface Deal {
   accepted_at: string | null;
   picked_up_at: string | null;
   cancelled_at: string | null;
+  /** Held deals: collect by this time, or the hold is released. */
+  collect_by?: string | null;
+  /** The buyer asked to collect by this later time; waiting for the seller. */
+  more_time_asked?: string | null;
   buyer?: { name: string } | null;
   seller?: { name: string } | null;
+}
+
+/** "I can supply this": a seller's offer on a stock request. Holds nothing. */
+export interface SupplyOffer {
+  id: string;
+  request_id: string;
+  seller_shop_id: string;
+  listing_id: string;
+  quantity: number;
+  unit_price: number;
+  pickup_by: string;
+  note: string | null;
+  status: 'open' | 'chosen' | 'not_chosen' | 'withdrawn';
+  deal_id: string | null;
+  created_at: string;
+  shops?: { name: string } | null;
+  listings?: { name: string; unit: string; price_per_unit: number; quantity_available: number; pickup_window: string; status: string } | null;
 }

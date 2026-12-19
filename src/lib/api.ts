@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { db } from './supabase';
-import type { Area, Category, Condition, Deal, Listing, Shop, ShopContact, StockRequest } from './types';
+import type { Area, Category, Condition, Deal, Listing, Shop, ShopContact, StockRequest, SupplyOffer } from './types';
 
 function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -445,5 +445,85 @@ export async function sendSupportMessage(m: { name: string; email: string; phone
       p_topic: m.topic,
       p_message: m.message,
     }),
+  );
+}
+
+// ---------------------------------------------------------------- supply offers
+
+const OFFER_FIELDS = '*, shops(name), listings(name, unit, price_per_unit, quantity_available, pickup_window, status)';
+
+/** Offers other shops sent on my requests (open ones first). */
+export async function getOffersOnMyRequests(requestIds: string[]): Promise<SupplyOffer[]> {
+  if (!requestIds.length) return [];
+  return unwrap(await db().from('supply_offers').select(OFFER_FIELDS).in('request_id', requestIds).eq('status', 'open').order('unit_price'));
+}
+
+/** Offers my shop sent that are still open. */
+export async function getMyOpenOffers(shopId: string): Promise<SupplyOffer[]> {
+  return unwrap(await db().from('supply_offers').select(OFFER_FIELDS).eq('seller_shop_id', shopId).eq('status', 'open'));
+}
+
+export interface OfferInput {
+  requestId: string;
+  listingId: string;
+  quantity: number;
+  unitPrice: number;
+  pickupBy: string; // ISO
+  note: string;
+}
+
+export async function offerToSupply(i: OfferInput): Promise<string> {
+  return unwrap(
+    await db().rpc('offer_to_supply', {
+      p_request_id: i.requestId,
+      p_listing_id: i.listingId,
+      p_quantity: i.quantity,
+      p_unit_price: i.unitPrice,
+      p_pickup_by: i.pickupBy,
+      p_note: i.note || null,
+    }),
+  ) as string;
+}
+
+export async function withdrawOffer(offerId: string): Promise<void> {
+  unwrap(await db().rpc('withdraw_supply_offer', { p_offer_id: offerId }));
+}
+
+/** Choose an offer: creates one order (waiting for the seller). Fails if the price, stock or time changed. */
+export async function chooseOffer(offerId: string, unitPrice: number): Promise<string> {
+  const id = unwrap(await db().rpc('choose_supply_offer', { p_offer_id: offerId, p_unit_price: unitPrice })) as string;
+  notifyDeal(id, 'placed');
+  return id;
+}
+
+/** The listing as it is right now, to recheck an offer or a repeat order. Null if no longer listed. */
+export async function getListingNow(listingId: string): Promise<Listing | null> {
+  const { data, error } = await db().from('listings').select('*').eq('id', listingId).eq('status', 'active').maybeSingle();
+  if (error) throw error;
+  return (data as Listing | null) ?? null;
+}
+
+// ---------------------------------------------------------------- collect by
+
+/** Release holds whose collect-by time has passed (each one once). Safe to call often. */
+export async function expireOverdueHolds(): Promise<number> {
+  const { data, error } = await db().rpc('expire_overdue_holds');
+  return error ? 0 : Number(data ?? 0);
+}
+
+export async function askMoreTime(dealId: string, until: string): Promise<void> {
+  unwrap(await db().rpc('ask_more_time', { p_deal_id: dealId, p_until: until }));
+}
+
+export async function extendCollectBy(dealId: string, until: string): Promise<void> {
+  unwrap(await db().rpc('extend_collect_by', { p_deal_id: dealId, p_until: until }));
+}
+
+// ---------------------------------------------------------------- relist
+
+/** My removed listings, newest first, to copy into a new draft. */
+export async function getMyPastListings(shopId: string): Promise<Listing[]> {
+  return unwrap(
+    await db().from('listings').select('*').eq('shop_id', shopId).eq('status', 'archived').order('updated_at', { ascending: false }).limit(20),
   );
 }

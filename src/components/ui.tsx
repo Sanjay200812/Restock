@@ -1,5 +1,5 @@
 import { t } from '../lib/i18n';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { statusIcons, statusLabels } from '../lib/format';
 import type { DealStatus } from '../lib/types';
 
@@ -68,18 +68,26 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  // Focus returns to the button that opened the popup when it closes.
-  const opener = useRef<HTMLElement | null>(null);
+  // Focus returns to the button that opened the popup when it closes. The button is
+  // noted on the first render, before the popup moves the focus inside itself.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null;
     return () => {
-      const back = opener.current;
-      if (back && document.contains(back)) setTimeout(() => back.focus(), 0);
+      setTimeout(() => {
+        // Only once the popup is really gone (React may re-run effects while it stays open).
+        if (ref.current?.isConnected) return;
+        if (opener && document.contains(opener)) opener.focus();
+      }, 0);
     };
-  }, []);
+  }, [opener]);
   useEffect(() => {
     const d = ref.current;
-    if (d && !d.open) d.showModal();
+    if (d && !d.open) {
+      d.showModal();
+      // A field marked data-autofocus gets the focus once the popup is open (it
+      // cannot take focus before, while the popup is still closed).
+      d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }
     const onCancel = (e: Event) => {
       e.preventDefault();
       onClose();

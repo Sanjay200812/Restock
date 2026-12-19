@@ -1,180 +1,207 @@
 import { t } from '../lib/i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useBasket } from '../lib/basket';
 import { formatRupees, plural } from '../lib/format';
-import { useSession } from '../lib/session';
-import { askStockAssistant } from '../lib/stockAssistant';
-import { CartIcon, SparkIcon } from './Icons';
+import { sortStock, type Hit } from '../lib/searchTerms';
+import { askStockAssistant, searchFor, shopNameOf, type AssistantListing, type StockIntent } from '../lib/stockAssistant';
+import { SparkIcon } from './Icons';
 import { Modal } from './ui';
 
-const EXAMPLES = ['10 kg sona masoori rice', '5 litres sunflower oil', 'tea powder 2 packs', '50 paper cups'];
+type Props = {
+  areaId: string;
+  areaName: string;
+  /** Open a store's page with the item searched. */
+  onOpen: (shopId: string, query: string) => void;
+  /** Close the panel and choose another area. */
+  onOtherArea: () => void;
+};
 
-type Result = Awaited<ReturnType<typeof askStockAssistant>>;
-
-/**
- * "Ask AI": describe what you need in your own words (English or Telugu).
- * The AI only turns the question into a search (item, quantity, unit); the
- * stock itself is read from StockLoop with the shopper's own sign-in.
- */
-type Props = { areaId: string; areaName: string; onOpen: (shopId: string, query: string) => void };
-
-/** Inline "Ask AI" button beside the search box. */
+/** "Ask AI" button beside the normal search on Find Stock. */
 export function StockAssistant(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="btn btn-ghost stock-ai-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <SparkIcon size={18} />
-        {t('Ask AI')}</button>
+        {t('Ask AI')}
+      </button>
       {open && <StockAssistantDialog {...props} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function StockAssistantDialog({ areaId, areaName, onOpen, onClose }: Props & { onClose: () => void }) {
-  const { session, shop } = useSession();
-  const signedIn = Boolean(session);
-  const basket = useBasket();
-  const open = true;
+/**
+ * Find stock with AI. The AI only reads the question (item, quantity, unit,
+ * other names, alternatives). Every result is a real listing read from StockLoop,
+ * and nothing is ordered from here.
+ */
+export function StockAssistantDialog({ areaId, areaName, onOpen, onOtherArea, onClose }: Props & { onClose: () => void }) {
   const [question, setQuestion] = useState('');
-  const [result, setResult] = useState<Result | null>(null);
+  const [asked, setAsked] = useState<StockIntent | null>(null);
+  const [shown, setShown] = useState<StockIntent | null>(null);
+  const [rows, setRows] = useState<AssistantListing[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
-  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => controller.current?.abort(), []);
-  useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
 
   function close() {
     controller.current?.abort();
-    setPending(false);
     onClose();
   }
 
-  async function ask(text: string) {
-    const q = text.trim();
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const q = question.trim();
     if (!q || pending) return;
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
     setPending(true);
-    setResult(null);
     setError('');
+    setAsked(null);
+    setShown(null);
     try {
-      setResult(await askStockAssistant(q, areaId, request.signal));
-    } catch (e) {
-      if (!request.signal.aborted) setError(e instanceof Error ? e.message : 'Please try again.');
+      const res = await askStockAssistant(q, areaId, request.signal);
+      setRows(res.rows);
+      setAsked(res.intent);
+      setShown(res.intent);
+    } catch (err) {
+      if (!request.signal.aborted) setError(err instanceof Error ? t(err.message) : t('Please try again.'));
     } finally {
       if (!request.signal.aborted) setPending(false);
     }
   }
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    void ask(question);
-  }
+  const found = shown ? sortStock(rows, shown) : null;
+  const want = shown ? (shown.unit ? plural(shown.quantity, shown.unit) : String(shown.quantity)) : '';
+  const chips = asked ? asked.related.filter((r) => r !== shown?.query).slice(0, 4) : [];
+  const requestLink = shown
+    ? '/ask?' + new URLSearchParams({ item: shown.query, qty: String(shown.quantity), ...(shown.unit ? { unit: shown.unit } : {}), area: areaId }).toString()
+    : '/ask';
 
   return (
-    <>
-      {open && (
-        <Modal title={t('Ask AI')} onClose={close}>
-          {
-            <form className="stock-ai-form" onSubmit={submit}>
-              <p>
-                {t('Find stock in')}{' '}<strong>{areaName}</strong>{t('. Ask in English, Telugu or Hindi.')}</p>
-              <label htmlFor="stock-ai-question">{t('What do you need?')}</label>
-              <input
-                id="stock-ai-question"
-                ref={input}
-                value={question}
-                maxLength={300}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder={t('e.g. I need 8 packs of takeaway boxes')}
-                autoComplete="off"
-              />
-              {!result && !pending && (
-                <div className="ai-chips" aria-label={t('Examples')}>
-                  {EXAMPLES.map((ex) => (
-                    <button
-                      key={ex}
-                      type="button"
-                      onClick={() => {
-                        setQuestion(ex);
-                        void ask(ex);
-                      }}
-                    >
-                      {ex}
+    <Modal title={t('Find stock with AI')} onClose={close}>
+      <form className="stock-ai-form" onSubmit={submit}>
+        <label htmlFor="stock-ai-question">{t('What do you need?')}</label>
+        <input
+          id="stock-ai-question"
+          data-autofocus
+          value={question}
+          maxLength={300}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder={t('8 packs of takeaway boxes')}
+          autoComplete="off"
+          enterKeyHint="search"
+        />
+        <small className="muted">
+          {t('Searching in {area}. English, Telugu or Hindi.', { area: areaName })}
+        </small>
+        <button className="btn btn-primary" disabled={pending || !question.trim()}>
+          <SparkIcon size={18} />
+          {pending ? t('Checking stock…') : t('Find stock')}
+        </button>
+      </form>
+
+      <div className="stock-ai-out" aria-live="polite" aria-busy={pending}>
+        {error && <p className="note note-error">{error}</p>}
+        {shown && !shown.query && (
+          <p className="note">{t('Tell me the item you need, and how much. For example “8 packs of takeaway boxes”.')}</p>
+        )}
+        {shown && shown.query && found && (
+          <>
+            <p className="stock-ai-asked" data-testid="ai-asked">
+              {t('Looking for')}: <strong>{shown.query}</strong> · {want}
+            </p>
+
+            {chips.length > 0 && (
+              <div className="ai-related" role="group" aria-label={t('Try related searches')}>
+                <span className="muted small">{t('Try related searches')}</span>
+                <div className="ai-chips">
+                  {chips.map((c) => (
+                    <button key={c} type="button" onClick={() => setShown(searchFor(c, asked!))}>
+                      {c}
                     </button>
                   ))}
+                  {shown.query !== asked!.query && (
+                    <button type="button" className="chip-back" onClick={() => setShown(asked)}>
+                      ← {asked!.query}
+                    </button>
+                  )}
                 </div>
-              )}
-              <button className="btn btn-primary" disabled={pending || !question.trim()}>
-                <SparkIcon size={18} />
-                {pending ? t('Checking stock…') : t('Find stock')}
-              </button>
-              <small>{t('StockLoop AI reads only your question. Don’t include phone numbers or other private details.')}</small>
-              <div aria-live="polite">
-                {error && <p className="note note-error">{error}</p>}
-                {result &&
-                  (!result.intent.query ? (
-                    <p className="note">{t('Tell me the item you need, and how much. For example “5 litres sunflower oil”.')}</p>
-                  ) : result.rows.length === 0 ? (
-                    <p className="note">
-                      {t('No store in')}{' '}{areaName}{' '}{t('has')}{' '}{result.intent.quantity > 1 ? `${result.intent.quantity} ${result.intent.unit || ''} of ` : ''}“{result.intent.query}{t('” right now. Try another word or a smaller quantity, or post it in')}{' '}<Link to="/ask">{t('Request an Item')}</Link>.
-                    </p>
-                  ) : (
-                    <>
-                      <p>
-                        {plural(result.rows.length, 'match')}{' '}{t('for')}{' '}<strong>{result.intent.query}</strong>
-                        {result.intent.quantity > 1 ? ` (${result.intent.quantity}${result.intent.unit ? ` ${result.intent.unit}` : ''})` : ''}{t('. Cheapest first.')}</p>
-                      <ul className="stock-ai-results">
-                        {result.rows.map((row, i) => {
-                          const shopName = (Array.isArray(row.shops) ? row.shops[0]?.name : row.shops?.name) ?? 'Store';
-                          const own = shop?.id === row.shop_id;
-                          return (
-                            <li key={row.id} style={{ animationDelay: `${i * 50}ms` }}>
-                              <strong>{row.name}</strong>
-                              <span>
-                                {shopName} · {formatRupees(Number(row.price_per_unit))}{' '}{t('per')}{' '}{t(row.unit)} · {plural(Number(row.quantity_available), row.unit)}{' '}{t('available')}</span>
-                              <div className="stack-actions">
-                                {!signedIn && (
-                                  <Link className="btn btn-secondary btn-small" to="/signin" onClick={close}>
-                                    {t('Sign in to order')}</Link>
-                                )}
-                                {!own && shop && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-small"
-                                    onClick={() => void basket.addToCart(row.id, row.name, Math.min(result.intent.quantity, Number(row.quantity_available)))}
-                                  >
-                                    <CartIcon size={16} />
-                                    {t('Add')}{' '}{result.intent.quantity > 1 ? result.intent.quantity : ''}{' '}{t('to cart')}</button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-small"
-                                  onClick={() => {
-                                    close();
-                                    onOpen(row.shop_id, row.name);
-                                  }}
-                                >
-                                  {t('View store')}</button>
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </>
-                  ))}
               </div>
-            </form>
-          }
-        </Modal>
-      )}
-    </>
+            )}
+
+            {found.exact.length > 0 ? (
+              <section aria-labelledby="ai-exact">
+                <h3 id="ai-exact">{t('Exact matches')}</h3>
+                <ResultList hits={found.exact} want={shown} onView={(r) => { close(); onOpen(r.shop_id, r.name); }} />
+              </section>
+            ) : (
+              <p className="note" data-testid="ai-no-exact">
+                {t('No exact match for {item}.', { item: shown.query })}
+              </p>
+            )}
+
+            {found.related.length > 0 && (
+              <section aria-labelledby="ai-related">
+                <h3 id="ai-related">{t('Related items')}</h3>
+                <p className="hint">{t('Possible alternatives. These are not the item you asked for, so check before ordering.')}</p>
+                <ResultList hits={found.related} want={shown} onView={(r) => { close(); onOpen(r.shop_id, r.name); }} />
+              </section>
+            )}
+
+            {found.exact.length === 0 && found.related.length === 0 && (
+              <div className="stock-ai-none" data-testid="ai-none">
+                <p>
+                  <strong>{t('No matching stock in this area')}</strong>
+                </p>
+                <div className="stack-actions">
+                  <Link className="btn btn-primary btn-small" to={requestLink} onClick={close}>
+                    {t('Request this item')}
+                  </Link>
+                  <button type="button" className="btn btn-secondary btn-small" onClick={() => { close(); onOtherArea(); }}>
+                    {t('Try another area')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function ResultList({ hits, want, onView }: { hits: Hit<AssistantListing>[]; want: StockIntent; onView: (r: AssistantListing) => void }) {
+  return (
+    <ul className="stock-ai-results">
+      {hits.map(({ row, enough, otherUnit }) => (
+        <li key={row.id} data-testid="ai-result">
+          <strong>{row.name}</strong>
+          <span>{shopNameOf(row) || t('Store')}</span>
+          <span>
+            {formatRupees(Number(row.price_per_unit))} {t('per')} {t(row.unit)} · {plural(Number(row.quantity_available), row.unit)} {t('available')}
+          </span>
+          {row.pickup_window && (
+            <span className="muted small">
+              {t('Pickup')}: {row.pickup_window}
+            </span>
+          )}
+          {otherUnit && want.unit && (
+            <span className="warn small">{t('Sold by {unit}, not by {asked}.', { unit: t(row.unit), asked: t(want.unit) })}</span>
+          )}
+          {!otherUnit && !enough && (
+            <span className="warn small">{t('Only {n} left, you asked for {m}.', { n: plural(Number(row.quantity_available), row.unit), m: plural(want.quantity, want.unit || row.unit) })}</span>
+          )}
+          <div className="stack-actions">
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => onView(row)}>
+              {t('View stock')}
+            </button>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

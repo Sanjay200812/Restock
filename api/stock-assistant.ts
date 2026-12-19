@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { mergeTerms } from '../src/lib/searchTerms.js';
 
 type Config = { url: string; publishableKey: string; geminiKey: string; model: string };
 
@@ -15,7 +16,7 @@ const UNIT_ALIASES: Record<string, string> = {
 export function parseStockIntent(raw: string) {
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== 'object') throw new Error('Invalid response');
-  const { query, quantity, unit } = value as Record<string, unknown>;
+  const { query, quantity, unit, aliases, related } = value as Record<string, unknown>;
   if (typeof query !== 'string' || !Number.isInteger(quantity) || Number(quantity) < 1 || Number(quantity) > 100000 || typeof unit !== 'string') {
     throw new Error('Invalid response');
   }
@@ -24,7 +25,7 @@ export function parseStockIntent(raw: string) {
   if (cleanUnit === undefined) throw new Error('Invalid unit');
   const clean = query.trim().replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (clean.length > 80) throw new Error('Invalid query');
-  return { query: clean, quantity: Number(quantity), unit: cleanUnit };
+  return { query: clean, quantity: Number(quantity), unit: cleanUnit, ...(clean ? mergeTerms(clean, { aliases, related }) : { aliases: [], related: [] }) };
 }
 
 const INSTRUCTION = [
@@ -33,7 +34,10 @@ const INSTRUCTION = [
   'Translate Telugu, Hindi or mixed (Tenglish) words to English, e.g. biyyam = rice, nune = oil, kandi pappu = toor dal, chakkera = sugar, tea podi = tea powder.',
   'Remove locations, shop names, prices, budgets, greetings and the quantity from the item words.',
   'quantity: the whole number asked for, 1 if not given. unit: one of ' + UNITS.join(', ') + ' if the person said one (convert plurals and synonyms, e.g. packets = packet, litres = litre, kilos = kg), otherwise "".',
-  'If the request is not about buying stock, or no item is named, return query "".',
+  'aliases: up to 4 other names or spellings for exactly the same product (e.g. takeaway boxes: "take away boxes", "parcel boxes"). Never a different product.',
+  'related: up to 4 short search words for close alternatives a shop could use instead for the same purpose (e.g. takeaway boxes: "food containers", "meal boxes", "food packaging"). Nothing unrelated. These are search suggestions, not stock.',
+  'Write aliases and related in plain English product words. You do not know what is in stock; never mention prices, shops or quantities in them.',
+  'If the request is not about buying stock, or no item is named, return query "" and empty lists.',
 ].join(' ');
 
 /** Fast models first; the next one is tried if one is slow, retired or unavailable. */
@@ -63,7 +67,7 @@ const SCRIPT: Record<string, string> = {
   'चाय': 'tea', 'पत्ती': 'powder', 'हल्दी': 'turmeric', 'मिर्च': 'chilli powder', 'अंडे': 'eggs', 'सूजी': 'rava', 'पोहा': 'poha',
   'किलो': 'kg', 'लीटर': 'litre', 'पैक': 'pack', 'बॉक्स': 'box', 'चाहिए': '', 'मुझे': '', 'हमें': '', 'को': '', 'का': '', 'की': '',
 };
-const FILLER = /\b(i|we|me|my|need|needs|want|wants|wanted|please|pls|plz|give|get|buy|send|some|of|the|a|an|for|urgent|urgently|today|now|kavali|kaavali|naaku|naku|maaku|chahiye|chaiye|mujhe|hume|humein|hamein|ko|ka|ki|ke|aur|required|require|looking|have|has|any|is|there|available|stock|shop|shops|near|nearby|in|at|to|and|with)\b/gi;
+const FILLER = /\b(rolls?|sheets?|nos|units?|i|we|me|my|need|needs|want|wants|wanted|please|pls|plz|give|get|buy|send|some|of|the|a|an|for|urgent|urgently|today|now|kavali|kaavali|naaku|naku|maaku|chahiye|chaiye|mujhe|hume|humein|hamein|ko|ka|ki|ke|aur|required|require|looking|have|has|any|is|there|available|stock|shop|shops|near|nearby|in|at|to|and|with)\b/gi;
 
 /**
  * Reads "I need 10 kg sona masoori rice" without the AI service, so the box still
@@ -84,7 +88,8 @@ export function guessIntent(question: string) {
     text = text.replace(m[0], ' ');
   }
   const query = text.replace(FILLER, ' ').replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return { query, quantity, unit };
+  // Without the AI, other names and alternatives come from the built-in list.
+  return { query, quantity, unit, ...(query ? mergeTerms(query, {}) : { aliases: [], related: [] }) };
 }
 
 export function stockAssistant(config: Config) {
@@ -170,8 +175,14 @@ export function stockAssistant(config: Config) {
                   responseMimeType: 'application/json',
                   responseSchema: {
                     type: 'OBJECT',
-                    required: ['query', 'quantity', 'unit'],
-                    properties: { query: { type: 'STRING' }, quantity: { type: 'INTEGER' }, unit: { type: 'STRING' } },
+                    required: ['query', 'quantity', 'unit', 'aliases', 'related'],
+                    properties: {
+                      query: { type: 'STRING' },
+                      quantity: { type: 'INTEGER' },
+                      unit: { type: 'STRING' },
+                      aliases: { type: 'ARRAY', items: { type: 'STRING' } },
+                      related: { type: 'ARRAY', items: { type: 'STRING' } },
+                    },
                   },
                   ...thinkingFor(model),
                 },

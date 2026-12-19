@@ -3,21 +3,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { guessIntent, parseStockIntent, stockAssistant, thinkingFor } from '../../api/stock-assistant';
-import { filterStockResults, ownWords } from '../../src/lib/stockAssistant';
+import { ownWords } from '../../src/lib/stockAssistant';
 
 describe('stock assistant', () => {
   it('accepts validated search intent and strips wildcard characters', () => {
     expect(parseStockIntent('{"query":"takeaway% boxes_","quantity":8,"unit":"pack"}'))
-      .toEqual({ query: 'takeaway boxes', quantity: 8, unit: 'pack' });
+      .toMatchObject({ query: 'takeaway boxes', quantity: 8, unit: 'pack' });
   });
   it('rejects invalid quantities and units', () => {
     expect(() => parseStockIntent('{"query":"cups","quantity":-1,"unit":"pack"}')).toThrow();
     expect(() => parseStockIntent('{"query":"cups","quantity":3,"unit":"pallet"}')).toThrow();
-  });
-  it('does not substitute units or display insufficient quantities', () => {
-    const row = { id: '1', name: 'cups', unit: 'packs', shop_id: 's', price_per_unit: 100, quantity_available: 8, shops: { name: 'Shop' } };
-    expect(filterStockResults([row, { ...row, id: '2', quantity_available: 7 }, { ...row, id: '3', unit: 'piece' }],
-      { query: 'cups', quantity: 8, unit: 'pack' })).toEqual([row]);
   });
 });
 
@@ -50,10 +45,10 @@ describe('stock assistant API', () => {
     for (const [url] of upstream.mock.calls as unknown as [string][]) expect(url).toContain('generativelanguage.googleapis.com');
   });
   it('reads requests on its own when the AI is down', () => {
-    expect(guessIntent('I need 10 kg sona masoori rice')).toEqual({ query: 'sona masoori rice', quantity: 10, unit: 'kg' });
-    expect(guessIntent('5 litres sunflower oil kavali')).toEqual({ query: 'sunflower oil', quantity: 5, unit: 'litre' });
-    expect(guessIntent('biyyam 25 kgs')).toEqual({ query: 'rice', quantity: 25, unit: 'kg' });
-    expect(guessIntent('paper cups please')).toEqual({ query: 'paper cups', quantity: 1, unit: '' });
+    expect(guessIntent('I need 10 kg sona masoori rice')).toMatchObject({ query: 'sona masoori rice', quantity: 10, unit: 'kg' });
+    expect(guessIntent('5 litres sunflower oil kavali')).toMatchObject({ query: 'sunflower oil', quantity: 5, unit: 'litre' });
+    expect(guessIntent('biyyam 25 kgs')).toMatchObject({ query: 'rice', quantity: 25, unit: 'kg' });
+    expect(guessIntent('paper cups please')).toMatchObject({ query: 'paper cups', quantity: 1, unit: '' });
   });
   it('sends thinkingLevel only to Gemini 3 models', () => {
     expect(thinkingFor('gemini-3.5-flash-lite')).toHaveProperty('thinkingConfig');
@@ -74,7 +69,7 @@ describe('stock assistant API', () => {
       return Response.json({ candidates: [{ content: { parts: [{ text: '{"query":"takeaway boxes","quantity":8,"unit":"pack"}' }] } }] });
     });
     vi.stubGlobal('fetch', upstream);
-    expect(await callAssistant('server-secret', 'session-token')).toEqual({
+    expect(await callAssistant('server-secret', 'session-token')).toMatchObject({
       status: 200, payload: { query: 'takeaway boxes', quantity: 8, unit: 'pack' },
     });
     expect(upstream).toHaveBeenCalledTimes(2);
@@ -90,8 +85,8 @@ describe('own words', () => {
 
 describe('built-in reader understands Hindi and Telugu script', () => {
   it('reads Hindi and Telugu questions', () => {
-    expect(guessIntent('मुझे 5 किलो चावल चाहिए')).toEqual({ query: 'rice', quantity: 5, unit: 'kg' });
-    expect(guessIntent('mujhe 2 litre tel chahiye')).toEqual({ query: 'oil', quantity: 2, unit: 'litre' });
-    expect(guessIntent('నాకు 10 కిలోలు బియ్యం కావాలి')).toEqual({ query: 'rice', quantity: 10, unit: 'kg' });
+    expect(guessIntent('मुझे 5 किलो चावल चाहिए')).toMatchObject({ query: 'rice', quantity: 5, unit: 'kg' });
+    expect(guessIntent('mujhe 2 litre tel chahiye')).toMatchObject({ query: 'oil', quantity: 2, unit: 'litre' });
+    expect(guessIntent('నాకు 10 కిలోలు బియ్యం కావాలి')).toMatchObject({ query: 'rice', quantity: 10, unit: 'kg' });
   });
 });

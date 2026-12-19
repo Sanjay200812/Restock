@@ -53,11 +53,20 @@ async function setupDb() {
     select '5a000000-0000-4000-8000-000000000001'::uuid, id from auth.users where email = $1
     union all
     select '5a000000-0000-4000-8000-000000000002'::uuid, id from auth.users where email = $2`, [CAFE, PACK]);
+  // For Ask AI: an alternative (food containers) and a look-alike that is NOT one (sweet boxes).
+  // For Relist: a listing Palnadu Packaging removed earlier.
+  await c.query(`
+    insert into public.listings (shop_id, area_id, name, category, condition, unit, price_per_unit, quantity_on_hand, pickup_window, status)
+    values ('5a000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Food containers (round)', 'packaging', 'new', 'pack', 70, 10, 'Daily, 3pm–8pm', 'active'),
+           ('5a000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Sweet boxes', 'packaging', 'new', 'pack', 30, 10, 'Daily, 3pm–8pm', 'active'),
+           ('5a000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'Paper plates', 'disposables', 'new', 'pack', 45, 0, 'Mon–Sat, 10am–6pm', 'archived')`);
   return c;
 }
 
 async function resetDemo(c) {
+  await c.query(`delete from public.supply_offers`);
   await c.query(`delete from public.deals`);
+  await c.query(`delete from public.stock_requests where item_name = 'Takeaway boxes' and shop_id = '5a000000-0000-4000-8000-000000000001'`);
   await c.query(`update public.listings set quantity_on_hand = 20, quantity_held = 0 where name = 'Takeaway boxes'`);
 }
 
@@ -138,6 +147,7 @@ async function openMenu(page, name) {
   else await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
 }
 
+let lastAiStart = 0;
 async function flow(browser, label, contextOptions, app) {
   console.log(`\n${label}`);
   const ctx = await browser.newContext(contextOptions);
@@ -196,9 +206,29 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByTestId('location-status').getByText(/near Guntur/).waitFor();
   await page.getByRole('heading', { name: 'Stores in Guntur' }).waitFor();
   expect((await page.getByRole('button', { name: /Your area/ }).innerText()).includes('Guntur'), 'location picks the nearest area (Guntur) first');
-  await chooseArea(page, 'Narasaraopet');
+  await page.getByRole('button', { name: /Your area/ }).click();
+  await page.getByRole('dialog', { name: 'Choose your area' }).waitFor();
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('placeholder') === 'Search for your area'), 'Choose your area puts the cursor in its search box');
+  await page.keyboard.type('Nara');
+  await page.getByRole('dialog', { name: 'Choose your area' }).getByRole('button', { name: /^Narasaraopet/ }).click();
   await page.getByRole('heading', { name: 'Stores in Narasaraopet' }).waitFor();
+  const backTo = await page.waitForFunction(() => document.activeElement?.closest('.location-bar') !== null, null, { timeout: 3000 }).then(() => true, async () => {
+    console.log('    focus is on:', await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)));
+    return false;
+  });
+  expect(backTo, 'focus goes back to the area button after choosing');
   expect(true, 'the area can also be chosen by hand');
+
+  // A category chosen in the area stays chosen after opening a store and pressing Back.
+  const cats = page.getByRole('group', { name: 'Categories' });
+  await cats.getByRole('button', { name: /Packaging/ }).click();
+  await page.getByRole('button', { name: /Takeaway boxes/ }).first().click();
+  await page.getByRole('button', { name: /All stores in Narasaraopet/ }).click();
+  expect((await cats.getByRole('button', { name: /Packaging/ }).getAttribute('aria-pressed')) === 'true', 'going back from a store keeps the chosen category');
+  await page.goBack();
+  await page.goForward();
+  expect((await cats.getByRole('button', { name: /Packaging/ }).getAttribute('aria-pressed')) === 'true', 'the browser Back and Forward buttons keep the category too');
+  await cats.getByRole('button', { name: /^All/ }).click();
 
   // Search, back from a store keeps the search; no results offers next steps.
   const searchBox = page.getByRole('main').getByRole('searchbox', { name: /Search items in/ });
@@ -212,13 +242,52 @@ async function flow(browser, label, contextOptions, app) {
   expect(await page.getByRole('link', { name: 'Request this item' }).isVisible() && await page.getByRole('button', { name: 'Try another area' }).isVisible(), 'no results offers Request this item and Try another area');
   await searchBox.fill('');
 
-  // Ask AI works signed out (built-in reader here; Gemini on the live site).
+  // Ask AI works signed out. Here Gemini is off, so the built-in reader and word list answer
+  // (the same path the live site falls back to when Gemini is down).
+  expect((await page.getByRole('button', { name: 'Ask AI' }).count()) === 1 && (await page.locator('.ai-fab').count()) === 0, 'one Ask AI button, beside the search (no floating copy)');
+  // Visitors get 4 AI questions a minute; wait out the minute used by the previous run.
+  const waitMs = lastAiStart + 70_000 - Date.now();
+  if (lastAiStart && waitMs > 0) await page.waitForTimeout(waitMs);
+  lastAiStart = Date.now();
   await page.getByRole('main').getByRole('button', { name: 'Ask AI' }).click();
-  await page.getByLabel('What do you need?').fill('I need 8 packs of takeaway boxes');
-  await page.getByRole('button', { name: 'Find stock' }).click();
-  const aiBox = page.getByRole('dialog', { name: 'Ask AI' });
-  await aiBox.getByText(/match(es)? for/).waitFor();
-  expect(await aiBox.getByText('Takeaway boxes').first().isVisible(), 'Ask AI finds takeaway boxes for a signed-out visitor');
+  const aiBox = page.getByRole('dialog', { name: 'Find stock with AI' });
+  await aiBox.waitFor();
+  expect(await page.evaluate(() => document.activeElement?.id === 'stock-ai-question'), 'the AI panel puts the cursor in "What do you need?"');
+  expect((await aiBox.getByLabel('What do you need?').getAttribute('placeholder')) === '8 packs of takeaway boxes', 'the AI panel shows the example "8 packs of takeaway boxes"');
+  const askAi = async (q) => {
+    await aiBox.getByLabel('What do you need?').fill(q);
+    await aiBox.getByLabel('What do you need?').press('Enter');
+    await aiBox.getByTestId('ai-asked').waitFor({ timeout: 15000 }).catch(async (e) => {
+      console.log('    AI panel shows:', (await aiBox.innerText()).slice(0, 500));
+      throw e;
+    });
+  };
+  await askAi('I need 8 packs of takeaway boxes');
+  await aiBox.getByRole('heading', { name: 'Exact matches' }).waitFor();
+  const exactText = await aiBox.locator('section[aria-labelledby="ai-exact"]').innerText();
+  expect(exactText.includes('Takeaway boxes') && exactText.includes('Palnadu Packaging') && exactText.includes('₹100 per pack') && exactText.includes('20 packs available') && exactText.includes('Mon–Sat, 10am–6pm'),
+    'exact match card shows item, shop, price per unit, quantity available and pickup time');
+  const relatedText = await aiBox.locator('section[aria-labelledby="ai-related"]').innerText();
+  expect(relatedText.includes('Food containers') && !relatedText.includes('Takeaway boxes'), 'food containers are listed under Related items, apart from the exact match');
+  expect(!(await aiBox.innerText()).includes('Sweet boxes'), 'sweet boxes are not shown for takeaway boxes (a shared word is not enough)');
+  const chips = aiBox.getByRole('group', { name: 'Try related searches' });
+  expect((await chips.getByRole('button').count()) <= 5 && (await chips.getByRole('button', { name: 'meal boxes' }).isVisible()), 'related search suggestions are offered (up to 4)');
+  await chips.getByRole('button', { name: 'food packaging' }).click();
+  await aiBox.getByTestId('ai-no-exact').waitFor();
+  expect((await aiBox.getByTestId('ai-asked').innerText()).includes('8 packs'), 'a suggestion reruns the search with the same quantity and unit');
+  await askAi('naaku 8 packs takeaway boxes kavali');
+  await aiBox.getByRole('heading', { name: 'Exact matches' }).waitFor();
+  expect(true, 'a mixed Telugu-English question finds the same takeaway boxes');
+  await askAi('5 rolls of aluminium foil');
+  await aiBox.getByTestId('ai-none').waitFor();
+  const reqHref = await aiBox.getByRole('link', { name: 'Request this item' }).getAttribute('href');
+  expect(/item=aluminium\+foil/.test(reqHref ?? '') && /qty=5/.test(reqHref ?? '') && /area=a0000000-0000-4000-8000-000000000001/.test(reqHref ?? ''),
+    'no matching stock offers Request this item (filled in) and Try another area');
+  expect(await aiBox.getByRole('button', { name: 'Try another area' }).isVisible(), 'Try another area is offered');
+  await shot('0-ai-none');
+  await askAi('I need 8 packs of takeaway boxes');
+  await aiBox.getByRole('heading', { name: 'Exact matches' }).waitFor();
+  await shot('0-ai-panel');
   await aiBox.getByRole('button', { name: 'Close' }).click();
 
   const n = label === 'desktop' ? '1' : '2';
@@ -506,6 +575,85 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByRole('main').getByRole('button', { name: /Palnadu Packaging/ }).click();
   await page.getByTestId('available').first().waitFor();
   expect((await page.getByTestId('available').first().innerText()) === '12 packs', 'still 12 packs after pickup (not subtracted twice)');
+
+  // Relist: a removed listing opens as an editable draft; nothing is listed until saved.
+  await openMenu(page, 'List Extra Stock');
+  await page.getByTestId('past-listing').filter({ hasText: 'Paper plates' }).getByRole('button', { name: 'Relist' }).click();
+  await page.getByRole('heading', { name: 'Relist Paper plates' }).waitFor();
+  expect((await page.getByLabel('Item name').inputValue()) === 'Paper plates' && (await page.getByLabel('Quantity', { exact: true }).inputValue()) === '',
+    'Relist copies the old listing into a draft, with the quantity left for you to fill in');
+  const { rows: [plates] } = await db.query(`select count(*)::int as n from public.listings where name = 'Paper plates' and status = 'active'`);
+  expect(plates.n === 0, 'Relist does not list anything by itself');
+  await page.getByRole('button', { name: 'Cancel edit' }).click();
+
+  // Shortage request → "I can supply this" → buyer compares and chooses → one order.
+  await db.query(`
+    insert into public.stock_requests (shop_id, area_id, item_name, category, quantity, unit, needed_by)
+    values ('5a000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Takeaway boxes', 'packaging', 5, 'pack', now() + interval '2 days')`);
+  await openMenu(page, 'Request an Item');
+  const theirs = page.getByTestId('other-request').filter({ hasText: 'Mothadaka Cafe' }).filter({ hasText: 'Takeaway boxes' });
+  await theirs.getByRole('button', { name: 'I can supply this' }).click();
+  const offerBox = page.getByRole('dialog', { name: 'I can supply this' });
+  await offerBox.getByLabel(/Price per pack/).fill('95');
+  const tomorrow = new Date(Date.now() + 24 * 3600_000);
+  const pad = (x) => String(x).padStart(2, '0');
+  await offerBox.getByLabel('Ready for pickup by').fill(`${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T10:00`);
+  await shot('8-supply-offer');
+  await offerBox.getByRole('button', { name: 'Send offer' }).click();
+  await page.getByText(/Offer sent to Mothadaka Cafe/).waitFor();
+  const { rows: [afterOffer] } = await db.query(`select quantity_held from public.listings where name = 'Takeaway boxes' and area_id = 'a0000000-0000-4000-8000-000000000001'`);
+  expect(afterOffer.quantity_held === 0, 'sending an offer keeps no stock aside');
+  await signOut(page);
+
+  await signIn(page, CAFE);
+  // Buy again on a completed order opens the order review with today's stock; nothing is sent.
+  await openMenu(page, 'My Deals');
+  await page.getByRole('tab', { name: /Past Deals/ }).click();
+  await page.getByRole('link', { name: 'Buy again' }).first().click();
+  await page.getByTestId('buy-again-note').waitFor();
+  expect((await page.getByLabel(/How many packs/).inputValue()) === '8', 'Buy again opens the order review with the last quantity, ready to change');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  const { rows: [deals1] } = await db.query(`select count(*)::int as n from public.deals`);
+  expect(deals1.n === 1, 'Buy again does not place an order by itself');
+
+  await openMenu(page, 'Request an Item');
+  await page.getByTestId('offer').filter({ hasText: 'Palnadu Packaging' }).waitFor();
+  expect((await page.getByTestId('offer').innerText()).includes('₹95') && (await page.getByTestId('offer').innerText()).includes('₹475'), 'the buyer sees the offer: price per pack and total');
+  await page.getByTestId('offer').getByRole('button', { name: 'Choose this offer' }).click();
+  const confirmBox = page.getByRole('dialog', { name: 'Check and confirm' });
+  await confirmBox.getByText('We checked the stock and price again just now.').waitFor();
+  await shot('9-choose-offer');
+  await confirmBox.getByRole('button', { name: 'Confirm order' }).click();
+  await page.getByText(/Order sent to Palnadu Packaging/).waitFor();
+  const { rows: offerDeals } = await db.query(`select status, unit_price::float as price, quantity from public.deals where status = 'pending'`);
+  expect(offerDeals.length === 1 && offerDeals[0].price === 95 && offerDeals[0].quantity === 5, 'choosing the offer made exactly one order: 5 packs at ₹95, waiting for the seller');
+  await signOut(page);
+
+  // The seller accepts as usual; the held deal shows its collect-by time and a reminder near the end.
+  await signIn(page, PACK);
+  await openMenu(page, 'My Deals');
+  await page.getByRole('tab', { name: /Orders to Your Shop \(1\)/ }).click();
+  await page.getByRole('button', { name: 'Accept and hold stock' }).click();
+  await page.getByText(/Accepted\./).waitFor();
+  await page.getByRole('tab', { name: /Ready for Pickup \(1\)/ }).click();
+  const shown = await page.getByTestId('collect-by').waitFor({ timeout: 8000 }).then(() => true, async () => {
+    console.log('    deal row:', JSON.stringify((await db.query(`select status, collect_by, accepted_at from public.deals order by created_at desc limit 1`)).rows));
+    console.log('    card:', (await page.getByTestId('deal').first().innerText()).slice(0, 400));
+    return false;
+  });
+  expect(shown, 'a held deal shows its Collect by time');
+  await db.query(`update public.deals set collect_by = now() + interval '2 hours' where status = 'held'`);
+  await page.reload();
+  await page.getByTestId('collect-reminder').waitFor();
+  expect(true, 'a reminder shows when a pickup must be collected within 6 hours');
+  await shot('10-collect-by');
+  await db.query(`update public.deals set collect_by = now() - interval '1 minute' where status = 'held'`);
+  await page.reload();
+  await page.getByRole('tab', { name: /Ready for Pickup \(0\)/ }).waitFor();
+  await page.getByRole('tab', { name: /Past Deals/ }).click();
+  await page.getByText('Not collected by the collect-by time, so the kept stock was released').waitFor();
+  const { rows: [afterExpiry] } = await db.query(`select quantity_on_hand, quantity_held from public.listings where name = 'Takeaway boxes' and area_id = 'a0000000-0000-4000-8000-000000000001'`);
+  expect(afterExpiry.quantity_on_hand === 12 && afterExpiry.quantity_held === 0, 'an expired hold releases the kept stock once (12 packs again, none held)');
 
   // Phone layout sanity: nothing wider than the screen.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

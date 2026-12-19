@@ -1,7 +1,8 @@
 import { t } from '../lib/i18n';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  expireOverdueHolds,
   getAreas,
   getCategories,
   getMyListings,
@@ -54,8 +55,15 @@ export default function FindStock() {
   };
   // "s" is what you typed in the area search; it is kept while you look at a store.
   const typed = params.get('s') ?? '';
-  const openShop = (id: string, q?: string) =>
-    setParams({ area: areaId, shop: id, ...(q ? { q } : {}), ...(typed ? { s: typed } : {}) });
+  // "c" is the category chosen in the area; it is kept too, so Back returns to it.
+  const cat = params.get('c') ?? '';
+  const listParams = (over: Record<string, string> = {}) => ({
+    area: areaId,
+    ...(typed ? { s: typed } : {}),
+    ...(cat ? { c: cat } : {}),
+    ...over,
+  });
+  const openShop = (id: string, q?: string) => setParams(listParams({ shop: id, ...(q ? { q } : {}) }));
 
   async function locate(list: Area[], fallback: boolean) {
     setLocating({ state: 'busy' });
@@ -128,7 +136,15 @@ export default function FindStock() {
           areaId={areaId}
           areaName={area?.name ?? ''}
           initialQuery={typed}
-          onSearch={(text) => setParams(text ? { area: areaId, s: text } : { area: areaId }, { replace: true })}
+          onSearch={(text) => {
+            const { s: _old, ...rest } = listParams();
+            setParams(text ? { ...rest, s: text } : rest, { replace: true });
+          }}
+          category={cat}
+          onCategory={(c) => {
+            const { c: _old, ...rest } = listParams();
+            setParams(c ? { ...rest, c } : rest, { replace: true });
+          }}
           categories={categories.data ?? []}
           onOpen={openShop}
           onOtherArea={() => setPicking(true)}
@@ -141,9 +157,16 @@ export default function FindStock() {
           areaName={area?.name ?? ''}
           shopId={shopId}
           initialSearch={params.get('q') ?? ''}
+          buyAgain={params.get('buy') ? { listingId: params.get('buy')!, qty: Number(params.get('n')) || 1 } : null}
+          onBuyAgainOpened={() => {
+            const next = new URLSearchParams(params);
+            next.delete('buy');
+            next.delete('n');
+            setParams(next, { replace: true });
+          }}
           categories={categories.data ?? []}
           // Back to the store list keeps what you searched for ("rice" stays in the box).
-          onBack={() => setParams(typed ? { area: areaId, s: typed } : { area: areaId })}
+          onBack={() => setParams(listParams())}
         />
       )}
 
@@ -238,8 +261,6 @@ function AreaPicker({
   onPick: (id: string) => void;
 }) {
   const [q, setQ] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
   const shown = areas
     .filter((a) => [a.name, a.name_en ?? ''].some((n) => n.toLowerCase().includes(q.trim().toLowerCase())))
     .map((a) => ({
@@ -252,7 +273,7 @@ function AreaPicker({
       <label className="search-box">
         <SearchIcon size={18} />
         <span className="sr-only">{t('Search for your area')}</span>
-        <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search for your area')} />
+        <input data-autofocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search for your area')} />
       </label>
       <button type="button" className="picker-locate" onClick={onLocate} disabled={busy}>
         <CrosshairIcon size={18} />
@@ -286,11 +307,15 @@ function AreaHome({
   onOpen,
   onOtherArea,
   onSearch,
+  category,
+  onCategory,
 }: {
   areaId: string;
   areaName: string;
   initialQuery: string;
   onSearch: (text: string) => void;
+  category: string;
+  onCategory: (slug: string) => void;
   categories: Category[];
   onOpen: (shopId: string, q?: string) => void;
   onOtherArea: () => void;
@@ -298,7 +323,8 @@ function AreaHome({
   const { session } = useSession();
   const stores = useAsync(() => getStoresInArea(areaId, Boolean(session)), [areaId, Boolean(session)]);
   const [q, setQ] = useState(initialQuery);
-  const [cat, setCat] = useState('');
+  const cat = category;
+  const setCat = onCategory;
   const list = stores.data ?? [];
   const used = categories.filter((c) => list.some((s) => s.items.some((i) => i.category === c.slug)));
   const query = q.trim().toLowerCase();
@@ -328,7 +354,7 @@ function AreaHome({
             placeholder={t('Search rice, oil, soap…')}
           />
         </label>
-        <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} />
+        <StockAssistant areaId={areaId} areaName={areaName} onOpen={onOpen} onOtherArea={onOtherArea} />
       </div>
       {used.length > 0 && (
         <div className="cat-row" role="group" aria-label={t('Categories')}>
@@ -467,6 +493,8 @@ function Inventory({
   areaName,
   shopId,
   initialSearch,
+  buyAgain,
+  onBuyAgainOpened,
   categories,
   onBack,
 }: {
@@ -474,17 +502,39 @@ function Inventory({
   areaName: string;
   shopId: string;
   initialSearch: string;
+  /** "Buy again" from My Deals: open the order review for this item, with today's price and stock. */
+  buyAgain: { listingId: string; qty: number } | null;
+  onBuyAgainOpened: () => void;
   categories: Category[];
   onBack: () => void;
 }) {
   const { session, shop: myShop } = useSession();
   const basket = useBasket();
-  const items = useAsync(() => getShopInventory(shopId, areaId), [shopId, areaId]);
+  // Signed-in shops first release holds whose collect-by time passed, so stock is current.
+  const items = useAsync(async () => {
+    if (session) await expireOverdueHolds();
+    return getShopInventory(shopId, areaId);
+  }, [shopId, areaId]);
   const shopName = useAsync(() => getShop(shopId), [shopId]);
   const wants = useAsync(() => (session ? getShopWants(shopId) : Promise.resolve(null)), [shopId, Boolean(session)]);
   const [search, setSearch] = useState(initialSearch);
   const [category, setCategory] = useState('');
   const [ordering, setOrdering] = useState<Listing | null>(null);
+  const [repeatQty, setRepeatQty] = useState<number | null>(null);
+  const [repeatMissing, setRepeatMissing] = useState(false);
+  // Buy again: once the store's stock is loaded, open the order review (never send it).
+  useEffect(() => {
+    if (!buyAgain || !items.data) return;
+    const l = items.data.find((x) => x.id === buyAgain.listingId && x.quantity_available > 0);
+    if (l && session && myShop?.id !== l.shop_id) {
+      setRepeatQty(Math.min(Math.max(1, buyAgain.qty), l.quantity_available));
+      setOrdering(l);
+    } else {
+      setRepeatMissing(true);
+    }
+    onBuyAgainOpened();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buyAgain?.listingId, items.data]);
   const [swapping, setSwapping] = useState<Listing | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -651,14 +701,24 @@ function Inventory({
         ))}
       </ul>
 
+      {repeatMissing && (
+        <p className="note" role="status" data-testid="buy-again-missing">
+          {t('The item from your last order is not in stock here now. Here is what this store has today.')}
+        </p>
+      )}
       {ordering && (
         <OrderDialog
           listing={ordering}
+          initialQty={repeatQty}
           sellerName={seller?.name ?? 'the seller'}
           areaName={areaName}
-          onClose={() => setOrdering(null)}
+          onClose={() => {
+            setOrdering(null);
+            setRepeatQty(null);
+          }}
           onPlaced={(msg) => {
             setOrdering(null);
+            setRepeatQty(null);
             setDone(msg);
             void items.reload();
           }}
@@ -682,18 +742,21 @@ function Inventory({
 
 function OrderDialog({
   listing,
+  initialQty = null,
   sellerName,
   areaName,
   onClose,
   onPlaced,
 }: {
   listing: Listing;
+  /** Buy again: the quantity from the last order (can be changed). */
+  initialQty?: number | null;
   sellerName: string;
   areaName: string;
   onClose: () => void;
   onPlaced: (msg: string) => void;
 }) {
-  const [qty, setQty] = useState('1');
+  const [qty, setQty] = useState(initialQty ? String(initialQty) : '1');
   const [note, setNote] = useState('');
   const [step, setStep] = useState<'enter' | 'review'>('enter');
   const [busy, setBusy] = useState(false);
@@ -728,6 +791,9 @@ function OrderDialog({
           }}
           noValidate
         >
+          {initialQty && (
+            <p className="note" data-testid="buy-again-note">{t('Buy again: check today’s price, stock and pickup time below. Nothing is sent until you confirm.')}</p>
+          )}
           <p>
             {plural(listing.quantity_available, listing.unit)}{' '}{t('available at')}{' '}{formatRupees(listing.price_per_unit)}{' '}{t('per')}{' '}{t(listing.unit)}.
           </p>

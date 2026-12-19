@@ -1,12 +1,14 @@
 import { t } from '../lib/i18n';
 import { useRef, useState } from 'react';
 import { askStockAssistant } from '../lib/stockAssistant';
+import { sortStock } from '../lib/searchTerms';
 import { SparkIcon } from '../components/Icons';
 import { Link } from 'react-router-dom';
-import { closeRequest, createRequest, getAreas, getCategories, getMatches, getMyRequests, getOtherOpenRequests, getShops } from '../lib/api';
+import { closeRequest, createRequest, getAreas, getCategories, getMatches, getMyListings, getMyOpenOffers, getMyRequests, getOffersOnMyRequests, getOtherOpenRequests, getShops } from '../lib/api';
+import { OffersOnRequest, SupplyButton } from '../components/SupplyOffers';
 import { formatDateTime, formatRupees, friendlyError, itemQty, plural, quantityError, unitError } from '../lib/format';
 import { UnitField } from '../components/UnitField';
-import type { Area, Category, Shop, StockRequest } from '../lib/types';
+import type { Area, Category, Shop, StockRequest, SupplyOffer } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { Empty, ErrorNote, Field, Loading, SuccessNote } from '../components/ui';
 
@@ -16,6 +18,10 @@ export default function AskForStock({ shop }: { shop: Shop }) {
   const shops = useAsync(getShops, []);
   const mine = useAsync(() => getMyRequests(shop.id), [shop.id]);
   const others = useAsync(() => getOtherOpenRequests(shop.id), [shop.id]);
+  const myIds = (mine.data ?? []).map((r) => r.id).join(',');
+  const offers = useAsync(() => getOffersOnMyRequests(myIds ? myIds.split(',') : []), [myIds]);
+  const myListings = useAsync(() => getMyListings(shop.id), [shop.id]);
+  const myOffers = useAsync(() => getMyOpenOffers(shop.id), [shop.id]);
   const [message, setMessage] = useState<string | null>(null);
 
   if (areas.loading || categories.loading) return <Loading />;
@@ -61,6 +67,11 @@ export default function AskForStock({ shop }: { shop: Shop }) {
               areaName={areaName(r.area_id)}
               catLabel={catLabel(r.category)}
               shopName={shopName}
+              offers={(offers.data ?? []).filter((o) => o.request_id === r.id)}
+              onChosen={async (msg) => {
+                setMessage(msg);
+                await Promise.all([mine.reload(), offers.reload()]);
+              }}
               onClosed={async () => {
                 setMessage(t('Closed your request for {item}.', { item: r.item_name }));
                 await mine.reload();
@@ -71,18 +82,31 @@ export default function AskForStock({ shop }: { shop: Shop }) {
       )}
 
       <h2>{t('Other shops are asking for')}</h2>
-      <p className="muted">{t('If you have any of these, list them in List Extra Stock with the same name, unit and area so they show up as a match.')}</p>
+      <p className="muted">{t('Have one of these? Press “I can supply this” to offer one of your listed items. The shop compares offers and chooses one.')}</p>
       <ErrorNote>{others.error}</ErrorNote>
       {others.loading ? (
         <Loading />
       ) : !others.data?.length ? (
         <Empty title={t('No other shops are asking for stock right now.')} />
       ) : (
-        <ul className="simple-list">
+        <ul className="simple-list request-list">
           {others.data.map((r) => (
-            <li key={r.id}>
-              <strong>{shopName(r.shop_id)}</strong>{' '}{t('needs')}{' '}<strong>{r.item_name}</strong> — {plural(r.quantity, r.unit)}{' '}{t('in')}{' '}
-              {areaName(r.area_id)}{' '}{t('by')}{' '}{formatDateTime(r.needed_by)}
+            <li key={r.id} data-testid="other-request">
+              <span>
+                <strong>{shopName(r.shop_id)}</strong>{' '}{t('needs')}{' '}<strong>{r.item_name}</strong> — {plural(r.quantity, r.unit)}{' '}{t('in')}{' '}
+                {areaName(r.area_id)}{' '}{t('by')}{' '}{formatDateTime(r.needed_by)}
+              </span>
+              <SupplyButton
+                request={r}
+                myListings={myListings.data ?? []}
+                myOffer={(myOffers.data ?? []).find((o) => o.request_id === r.id)}
+                buyerName={shopName(r.shop_id)}
+                areaName={areaName(r.area_id)}
+                onChanged={async (msg) => {
+                  setMessage(msg);
+                  await myOffers.reload();
+                }}
+              />
             </li>
           ))}
         </ul>
@@ -96,12 +120,16 @@ function RequestCard({
   areaName,
   catLabel,
   shopName,
+  offers,
+  onChosen,
   onClosed,
 }: {
   request: StockRequest;
   areaName: string;
   catLabel: string;
   shopName: (id: string) => string;
+  offers: SupplyOffer[];
+  onChosen: (msg: string) => Promise<void>;
   onClosed: () => Promise<void>;
 }) {
   const matches = useAsync(() => getMatches(r.id), [r.id]);
@@ -130,6 +158,8 @@ function RequestCard({
         {catLabel} · {areaName}{' '}{t('· Needed by')}{' '}{formatDateTime(r.needed_by)}
       </p>
       <ErrorNote>{error || matches.error}</ErrorNote>
+      <h4>{t('Offers from nearby shops')}</h4>
+      <OffersOnRequest request={r} offers={offers} onChosen={(msg) => void onChosen(msg)} />
       <h4>{t('Matching listings')}</h4>
       <p className="hint">
         {t('Same item name, category, unit and area, from other shops with at least')}{' '}{plural(r.quantity, r.unit)}{' '}{t('available. Pickup windows are shown for you to check — StockLoop does not compare them with your needed-by time.')}</p>
@@ -168,12 +198,16 @@ function RequestForm({
   defaultAreaId: string;
   onSaved: (msg: string) => Promise<void>;
 }) {
-  // "Request this item" on an empty search fills the item in.
-  const [itemName, setItemName] = useState(() => (new URLSearchParams(window.location.search).get('item') ?? '').slice(0, 120));
+  // "Request this item" (from a search with no stock) fills in the item, quantity, unit and area.
+  const [prefill] = useState(() => new URLSearchParams(window.location.search));
+  const [itemName, setItemName] = useState(() => (prefill.get('item') ?? '').slice(0, 120));
   const [category, setCategory] = useState('');
-  const [areaId, setAreaId] = useState(defaultAreaId);
-  const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState('');
+  const [areaId, setAreaId] = useState(() => {
+    const a = prefill.get('area');
+    return a && areas.some((x) => x.id === a) ? a : defaultAreaId;
+  });
+  const [quantity, setQuantity] = useState(() => (/^[1-9][0-9]{0,5}$/.test(prefill.get('qty') ?? '') ? prefill.get('qty')! : ''));
+  const [unit, setUnit] = useState(() => (prefill.get('unit') ?? '').slice(0, 30));
   const [neededBy, setNeededBy] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -232,7 +266,8 @@ function RequestForm({
     setAiBusy(true);
     setAiNote(null);
     try {
-      const { intent, rows } = await askStockAssistant(q, areaId, ctl.signal);
+      const { intent, rows: stock } = await askStockAssistant(q, areaId, ctl.signal);
+      const rows = sortStock(stock, intent).exact.filter((h) => h.enough);
       if (!intent.query) {
         setAiNote({ kind: 'error', text: 'Say the item and how much, like “10 kg sona masoori rice”.' });
         return;

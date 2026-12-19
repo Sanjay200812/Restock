@@ -1,6 +1,6 @@
 import { t } from '../lib/i18n';
 import { useState } from 'react';
-import { archiveListing, createListing, getAreas, getCategories, getMyListings, updateListing, type ListingInput } from '../lib/api';
+import { archiveListing, createListing, getAreas, getCategories, getMyListings, getMyPastListings, updateListing, type ListingInput } from '../lib/api';
 import { conditionLabels, formatRupees, friendlyError, itemQty, plural, priceError, quantityError, unitError } from '../lib/format';
 import { UnitField } from '../components/UnitField';
 import type { Area, Category, Condition, Listing, Shop } from '../lib/types';
@@ -11,7 +11,10 @@ export default function ListStock({ shop }: { shop: Shop }) {
   const areas = useAsync(getAreas, []);
   const categories = useAsync(getCategories, []);
   const listings = useAsync(() => getMyListings(shop.id), [shop.id]);
+  const past = useAsync(() => getMyPastListings(shop.id), [shop.id]);
   const [editing, setEditing] = useState<Listing | null>(null);
+  // Relist: a past listing copied into a new draft. Nothing is listed until Save.
+  const [draft, setDraft] = useState<Listing | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
 
@@ -21,7 +24,7 @@ export default function ListStock({ shop }: { shop: Shop }) {
     try {
       await archiveListing(l.id);
       setMessage(`Removed ${l.name}.`);
-      await listings.reload();
+      await Promise.all([listings.reload(), past.reload()]);
     } catch (e) {
       setRowError(friendlyError(e));
     }
@@ -38,14 +41,19 @@ export default function ListStock({ shop }: { shop: Shop }) {
       <ErrorNote>{areas.error || categories.error}</ErrorNote>
 
       <ListingForm
-        key={editing?.id ?? 'new'}
+        key={editing?.id ?? (draft ? 'draft-' + draft.id : 'new')}
+        draft={draft}
         areas={areas.data ?? []}
         categories={categories.data ?? []}
         defaultAreaId={shop.area_id}
         editing={editing}
-        onCancelEdit={() => setEditing(null)}
+        onCancelEdit={() => {
+          setEditing(null);
+          setDraft(null);
+        }}
         onSaved={async (msg) => {
           setEditing(null);
+          setDraft(null);
           setMessage(msg);
           await listings.reload();
         }}
@@ -87,6 +95,34 @@ export default function ListStock({ shop }: { shop: Shop }) {
           ))}
         </ul>
       )}
+
+      {(past.data?.length ?? 0) > 0 && (
+        <>
+          <h2>{t('Past listings')}</h2>
+          <p className="muted">{t('Items you removed. Relist copies one into the form above so you can check the stock, price and pickup time before saving.')}</p>
+          <ul className="simple-list past-list">
+            {past.data!.map((l) => (
+              <li key={l.id} data-testid="past-listing">
+                <span>
+                  <strong>{l.name}</strong> · {formatRupees(l.price_per_unit)} {t('per')} {t(l.unit)} · {l.pickup_window}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => {
+                    setEditing(null);
+                    setDraft(l);
+                    setMessage(null);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                >
+                  {t('Relist')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }
@@ -96,9 +132,12 @@ function ListingForm({
   categories,
   defaultAreaId,
   editing,
+  draft = null,
   onCancelEdit,
   onSaved,
 }: {
+  /** Relist: start a NEW listing from this past one (quantity left empty on purpose). */
+  draft?: Listing | null;
   areas: Area[];
   categories: Category[];
   defaultAreaId: string;
@@ -106,15 +145,16 @@ function ListingForm({
   onCancelEdit: () => void;
   onSaved: (msg: string) => void | Promise<void>;
 }) {
-  const [name, setName] = useState(editing?.name ?? '');
-  const [category, setCategory] = useState(editing?.category ?? '');
-  const [condition, setCondition] = useState<Condition | ''>(editing?.condition ?? '');
-  const [areaId, setAreaId] = useState(editing?.area_id ?? defaultAreaId);
+  const from = editing ?? draft;
+  const [name, setName] = useState(from?.name ?? '');
+  const [category, setCategory] = useState(from?.category ?? '');
+  const [condition, setCondition] = useState<Condition | ''>(from?.condition ?? '');
+  const [areaId, setAreaId] = useState(from?.area_id ?? defaultAreaId);
   const [quantity, setQuantity] = useState(editing ? String(editing.quantity_on_hand) : '');
-  const [unit, setUnit] = useState(editing?.unit ?? '');
-  const [price, setPrice] = useState(editing ? String(editing.price_per_unit) : '');
-  const [pickupWindow, setPickupWindow] = useState(editing?.pickup_window ?? '');
-  const [notes, setNotes] = useState(editing?.notes ?? '');
+  const [unit, setUnit] = useState(from?.unit ?? '');
+  const [price, setPrice] = useState(from ? String(from.price_per_unit) : '');
+  const [pickupWindow, setPickupWindow] = useState(from?.pickup_window ?? '');
+  const [notes, setNotes] = useState(from?.notes ?? '');
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -177,8 +217,13 @@ function ListingForm({
   return (
     <form className="card form-grid" onSubmit={submit} noValidate aria-labelledby="listing-form-title">
       <h2 id="listing-form-title" className="span-all">
-        {editing ? `Edit ${editing.name}` : t('New listing')}
+        {editing ? `Edit ${editing.name}` : draft ? t('Relist {item}', { item: draft.name }) : t('New listing')}
       </h2>
+      {draft && !editing && (
+        <p className="note span-all" data-testid="relist-note">
+          {t('Copied from your past listing. Enter how many you have now, and check the price and pickup time. Nothing is listed until you press List item.')}
+        </p>
+      )}
       <Field label={t('Item name')} htmlFor="l-name" error={show('name')} hint={t('Put the pack size here, e.g. Chocolates (56 per pack).')}>
         <input id="l-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder={t('e.g. Takeaway boxes')} />
       </Field>
@@ -230,7 +275,7 @@ function ListingForm({
         {submitted && hasErrors && <ErrorNote>{t('Please fix the highlighted fields.')}</ErrorNote>}
         <ErrorNote>{error}</ErrorNote>
         <div className="actions">
-          {editing && (
+          {(editing || draft) && (
             <button type="button" className="btn btn-secondary" onClick={onCancelEdit}>
               {t('Cancel edit')}</button>
           )}

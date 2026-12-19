@@ -8,7 +8,6 @@ import { useScrolled } from './lib/useReveal';
 import type { Shop } from './lib/types';
 import { Empty, Loading } from './components/ui';
 import { Logo } from './components/Logo';
-import { AiFab } from './components/AiFab';
 import { IntroSplash } from './components/IntroSplash';
 import { LanguageAsk, LanguageSwitch } from './components/Language';
 import { useLanguage } from './lib/i18n';
@@ -99,7 +98,6 @@ export default function App() {
         </Routes>
       </main>
       {!authPage && <Footer />}
-      {!authPage && <AiFab />}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { t } from '../lib/i18n';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { dealAction, getContacts, getMyDeals, getPickupCode, markPickedUp, type DealAction } from '../lib/api';
+import { askMoreTime, dealAction, expireOverdueHolds, extendCollectBy, getContacts, getMyDeals, getPickupCode, markPickedUp, type DealAction } from '../lib/api';
 import { groupDeals } from '../lib/deals';
 import { cancelReasonLabel, formatDateTime, formatMobile, formatRupees, friendlyError, itemQty, nextStep, plural, roleIn } from '../lib/format';
 import type { Deal, Shop, ShopContact } from '../lib/types';
@@ -23,7 +23,11 @@ export default function MyDeals({ shop }: { shop: Shop }) {
   const asked = params.get('tab') as Tab;
   // An unknown tab in the address opens the first one instead of breaking the page.
   const tab: Tab = (['incoming', 'outgoing', 'ready', 'past'] as Tab[]).includes(asked) ? asked : 'incoming';
-  const deals = useAsync(getMyDeals, [shop.id]);
+  // Holds past their collect-by time are released first, so the lists are up to date.
+  const deals = useAsync(async () => {
+    await expireOverdueHolds();
+    return getMyDeals();
+  }, [shop.id]);
   // Pickup address and phone of the other shop, for deals that are still open.
   const partnerIds = [
     ...new Set(
@@ -58,6 +62,24 @@ export default function MyDeals({ shop }: { shop: Shop }) {
   }
 
   const list = groups[tab];
+  // Reminder: held deals that must be collected within 6 hours.
+  const dueSoon = groups.ready.filter((d) => d.collect_by && hoursLeft(d.collect_by) <= 6);
+
+  async function changeTime(d: Deal, kind: 'ask' | 'extend', until: string, doneText: string) {
+    setBusyId(d.id);
+    setError(null);
+    setMessage(null);
+    try {
+      if (kind === 'ask') await askMoreTime(d.id, until);
+      else await extendCollectBy(d.id, until);
+      setMessage(doneText);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusyId(null);
+      await deals.reload();
+    }
+  }
 
   return (
     <section aria-labelledby="deals-title">
@@ -77,6 +99,16 @@ export default function MyDeals({ shop }: { shop: Shop }) {
           <span className="summary-sub">{t('orders and swaps still open')}</span>
         </div>
       </div>
+
+      {dueSoon.length > 0 && (
+        <p className="note note-warn" role="status" data-testid="collect-reminder">
+          <strong>{t('Reminder:')}</strong>{' '}
+          {t('{n} held for pickup must be collected within 6 hours, or the kept stock is released.', { n: plural(dueSoon.length, 'deal') })}{' '}
+          {tab !== 'ready' && (
+            <button type="button" className="link-btn" onClick={() => setParams({ tab: 'ready' })}>{t('See them')}</button>
+          )}
+        </p>
+      )}
 
       <div className="tabs" role="tablist" aria-label={t('Deal lists')}>
         {tabs.map((x) => (
@@ -110,7 +142,7 @@ export default function MyDeals({ shop }: { shop: Shop }) {
                 <h2>{t('Completed sales')}</h2>
                 <ul className="item-list">
                   {groups.completedSales.map((d) => (
-                    <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} contacts={contacts.data ?? {}} />
+                    <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} changeTime={changeTime} contacts={contacts.data ?? {}} />
                   ))}
                 </ul>
                 {list.length > groups.completedSales.length && <h2>{t('Other past deals')}</h2>}
@@ -118,7 +150,7 @@ export default function MyDeals({ shop }: { shop: Shop }) {
             )}
             <ul className="item-list">
               {(tab === 'past' ? list.filter((d) => !groups.completedSales.includes(d)) : list).map((d) => (
-                <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} contacts={contacts.data ?? {}} />
+                <DealCard key={d.id} deal={d} myShopId={shop.id} busy={busyId === d.id} act={act} changeTime={changeTime} contacts={contacts.data ?? {}} />
               ))}
             </ul>
           </>
@@ -155,11 +187,13 @@ function DealCard({
   myShopId,
   busy,
   act,
+  changeTime,
   contacts,
 }: {
   deal: Deal;
   myShopId: string;
   busy: boolean;
+  changeTime: (d: Deal, kind: 'ask' | 'extend', until: string, doneText: string) => Promise<void>;
   contacts: Record<string, ShopContact>;
   act: (d: Deal, action: Action, confirmText: string | null, doneText: string, code?: string) => Promise<void>;
 }) {
@@ -248,6 +282,15 @@ function DealCard({
             <dd>{d.buyer_note}</dd>
           </div>
         )}
+        {d.status === 'held' && d.collect_by && (
+          <div>
+            <dt>{t('Collect by')}</dt>
+            <dd data-testid="collect-by">
+              <strong>{formatDateTime(d.collect_by)}</strong>
+              <CollectLeft until={d.collect_by} />
+            </dd>
+          </div>
+        )}
         {d.status === 'cancelled' && (
           <div>
             <dt>{t('Why')}</dt>
@@ -261,6 +304,16 @@ function DealCard({
         {t(step.text)}
       </p>
       {d.status === 'held' && role === 'buyer' && <BuyerPickupCode dealId={d.id} />}
+      {d.status === 'held' && d.collect_by && (
+        <MoreTime
+          deal={d}
+          role={role}
+          buyer={buyer}
+          busy={busy}
+          onAsk={(until) => changeTime(d, 'ask', until, t('Asked {shop} for more time.', { shop: seller }))}
+          onExtend={(until) => changeTime(d, 'extend', until, t('Collect-by time changed.'))}
+        />
+      )}
       <div className="actions">
         {d.status === 'pending' && role === 'seller' && (
           <>
@@ -293,6 +346,14 @@ function DealCard({
               )
             }
           />
+        )}
+        {d.status === 'picked_up' && d.kind === 'order' && role === 'buyer' && (
+          <Link
+            className="btn btn-secondary"
+            to={'/?' + new URLSearchParams({ area: d.area_id, shop: d.seller_shop_id, buy: d.listing_id, n: String(d.quantity) }).toString()}
+          >
+            {t('Buy again')}
+          </Link>
         )}
         {(d.status === 'pending' || d.status === 'held') && !(d.status === 'pending' && role === 'seller') && (
           <button
@@ -354,6 +415,86 @@ function PickupCodeForm({ busy, onSubmit }: { busy: boolean; onSubmit: (code: st
         />
         <button type="submit" className="btn btn-primary" disabled={busy || !ok}>
           {t('Mark picked up')}</button>
+      </div>
+    </form>
+  );
+}
+
+const hoursLeft = (iso: string) => (new Date(iso).getTime() - Date.now()) / 3600_000;
+
+/** "5 hours left", in warning colours when close. */
+function CollectLeft({ until }: { until: string }) {
+  const h = hoursLeft(until);
+  if (h <= 0) return <span className="warn small"> · {t('Time is up. The kept stock will be released.')}</span>;
+  const text = h < 1 ? t('less than 1 hour left') : h < 48 ? t('{n} hours left', { n: Math.floor(h) }) : t('{n} days left', { n: Math.floor(h / 24) });
+  return <span className={h <= 6 ? 'warn small' : 'muted small'}> · {text}</span>;
+}
+
+/** A datetime-local value for a Date, in local time. */
+function localInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * More time to collect. The buyer asks; the seller agrees (or sets a new time
+ * agreed on the phone). At most 7 days ahead.
+ */
+function MoreTime({
+  deal: d,
+  role,
+  buyer,
+  busy,
+  onAsk,
+  onExtend,
+}: {
+  deal: Deal;
+  role: ReturnType<typeof roleIn>;
+  buyer: string;
+  busy: boolean;
+  onAsk: (until: string) => void;
+  onExtend: (until: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(() => localInput(new Date(new Date(d.collect_by!).getTime() + 24 * 3600_000)));
+  const max = localInput(new Date(Date.now() + 7 * 24 * 3600_000));
+  const id = `more-time-${d.id}`;
+  const valid = Boolean(value) && new Date(value) > new Date() && new Date(value) <= new Date(Date.now() + 7 * 24 * 3600_000);
+
+  if (role === 'seller' && d.more_time_asked) {
+    return (
+      <div className="more-time" data-testid="more-time-asked">
+        <p>{t('{shop} asks to collect by {when}.', { shop: buyer, when: formatDateTime(d.more_time_asked) })}</p>
+        <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => onExtend(new Date(d.more_time_asked!).toISOString())}>
+          {t('Agree')}
+        </button>
+      </div>
+    );
+  }
+  if (role === 'buyer' && d.more_time_asked) {
+    return <p className="muted small more-time">{t('You asked for more time, until {when}. Waiting for the seller.', { when: formatDateTime(d.more_time_asked) })}</p>;
+  }
+  if (!open) {
+    return (
+      <button type="button" className="link-btn more-time" onClick={() => setOpen(true)}>
+        {role === 'seller' ? t('Change collect-by time') : t('Ask for more time')}
+      </button>
+    );
+  }
+  return (
+    <form
+      className="more-time pickup-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) (role === 'seller' ? onExtend : onAsk)(new Date(value).toISOString());
+      }}
+    >
+      <label htmlFor={id}>{role === 'seller' ? t('New collect-by time') : t('Collect by (new time)')}</label>
+      <div className="pickup-form-row">
+        <input id={id} type="datetime-local" value={value} min={localInput(new Date())} max={max} onChange={(e) => setValue(e.target.value)} />
+        <button type="submit" className="btn btn-secondary" disabled={busy || !valid}>
+          {role === 'seller' ? t('Save') : t('Ask seller')}
+        </button>
       </div>
     </form>
   );

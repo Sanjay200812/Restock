@@ -67,6 +67,8 @@ export function cancelReasonLabel(reason: CancelReason | null): string {
       return 'Cancelled by the buyer';
     case 'cancelled_by_seller':
       return 'Cancelled by the seller';
+    case 'expired':
+      return 'Not collected by the collect-by time, so the kept stock was released';
     default:
       return 'Cancelled';
   }

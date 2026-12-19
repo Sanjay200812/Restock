@@ -288,6 +288,10 @@ async function handleAuth(req, res, url) {
 const EMBEDS = {
   listings: { shops: { fk: 'shop_id', table: 'shops' } },
   shop_members: { shops: { fk: 'shop_id', table: 'shops' } },
+  supply_offers: {
+    shops: { fk: 'seller_shop_id', table: 'shops' },
+    listings: { fk: 'listing_id', table: 'listings' },
+  },
   deals: {
     'shops!deals_buyer_shop_id_fkey': { fk: 'buyer_shop_id', table: 'shops' },
     'shops!deals_seller_shop_id_fkey': { fk: 'seller_shop_id', table: 'shops' },
