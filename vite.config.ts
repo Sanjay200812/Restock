@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { DEFAULT_MODELS, stockAssistant } from './api/stock-assistant.ts';
 import { firebaseSession } from './api/firebase-session.ts';
 import { dealEmail } from './api/deal-email.ts';
+import { IMAGE_MODELS, listingPhoto, TEST_IMAGE } from './api/listing-photo.ts';
 
 export default defineConfig(({ mode }) => {
   // Load every variable (no prefix filter) so the build can also use the names
@@ -63,6 +64,15 @@ export default defineConfig(({ mode }) => {
           siteUrl: env.SITE_URL || 'http://127.0.0.1:5173',
         });
         server.middlewares.use('/api/deal-email', (req, res) => { void emailApi(req, res); });
+        const photoApi = listingPhoto({
+          url: supabaseUrl,
+          publishableKey,
+          geminiKey: env.GEMINI_API_KEY || '',
+          models: [...new Set([env.GEMINI_IMAGE_MODEL || '', ...IMAGE_MODELS].filter(Boolean))],
+          // The local browser test uses a fixed picture instead of Gemini.
+          testImage: env.STOCKLOOP_TEST_PICTURES === '1' ? TEST_IMAGE : undefined,
+        });
+        server.middlewares.use('/api/listing-photo', (req, res) => { void photoApi(req, res); });
       },
     }],
     define: {

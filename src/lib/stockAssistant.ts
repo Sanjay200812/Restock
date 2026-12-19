@@ -14,6 +14,8 @@ export interface AssistantListing {
   price_per_unit: number;
   quantity_available: number;
   pickup_window: string | null;
+  category?: string | null;
+  photo_at?: string | null;
   shops: { name: string } | { name: string }[] | null;
 }
 
@@ -45,7 +47,7 @@ export async function readQuestion(question: string, signal: AbortSignal): Promi
 export async function getAreaStock(areaId: string, signal?: AbortSignal): Promise<AssistantListing[]> {
   let q = db()
     .from('listings')
-    .select('id, shop_id, name, unit, price_per_unit, quantity_available, pickup_window, shops!inner(name)')
+    .select('id, shop_id, name, unit, category, photo_at, price_per_unit, quantity_available, pickup_window, shops!inner(name)')
     .eq('area_id', areaId)
     .eq('status', 'active')
     .gt('quantity_available', 0)

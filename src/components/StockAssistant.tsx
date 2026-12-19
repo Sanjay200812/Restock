@@ -6,6 +6,7 @@ import { sortStock, type Hit } from '../lib/searchTerms';
 import { askStockAssistant, searchFor, shopNameOf, type AssistantListing, type StockIntent } from '../lib/stockAssistant';
 import { SparkIcon } from './Icons';
 import { Modal } from './ui';
+import { ItemPhoto } from './ItemPhoto';
 
 type Props = {
   areaId: string;
@@ -179,6 +180,7 @@ function ResultList({ hits, want, onView }: { hits: Hit<AssistantListing>[]; wan
     <ul className="stock-ai-results">
       {hits.map(({ row, enough, otherUnit }) => (
         <li key={row.id} data-testid="ai-result">
+          <ItemPhoto listing={row} size="sm" className="ai-result-photo" />
           <strong>{row.name}</strong>
           <span>{shopNameOf(row) || t('Store')}</span>
           <span>

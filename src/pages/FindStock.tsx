@@ -24,6 +24,8 @@ import { Empty, ErrorNote, Field, Loading, Modal, SuccessNote } from '../compone
 import { ArrowRightIcon, CartIcon, ChevronDownIcon, ChevronLeftIcon, CrosshairIcon, HeartIcon, PinIcon, SearchIcon } from '../components/Icons';
 import { useBasket } from '../lib/basket';
 import { StockAssistant } from '../components/StockAssistant';
+import { ItemPhoto } from '../components/ItemPhoto';
+import { CursorField } from '../components/CursorField';
 
 type Here = { lat: number; lng: number };
 type Locating =
@@ -102,6 +104,7 @@ export default function FindStock() {
 
   return (
     <section className="home" aria-labelledby="find-title">
+      <CursorField />
       <div className="home-top">
         <h1 id="find-title" className={areaId ? 'sr-only' : 'home-title'}>
           {area ? t('Find Stock in {area}', { area: area.name }) : t('Find Stock from shops near you')}
@@ -415,8 +418,8 @@ function ItemResults({
         <ul className="result-list">
           {matches.map(({ i, s }, n) => (
             <li key={`${s.shop.id}-${i.name}-${n}`} className="rise" style={{ ['--d' as string]: Math.min(n, 8) }}>
-              <button type="button" className="result" onClick={() => onOpen(s.shop.id, i.name)}>
-                <span className="cat-dot big" style={{ background: lookFor(i.category).tint }} aria-hidden="true" />
+              <button type="button" className="result spot" onClick={() => onOpen(s.shop.id, i.name)}>
+                <ItemPhoto listing={i} size="sm" />
                 <span className="result-main">
                   <strong>{i.name}</strong>
                   <span className="muted small">{s.shop.name}</span>
@@ -454,7 +457,7 @@ function StoreGrid({ stores, areaName, onOpen }: { stores: StoreSummary[]; areaN
           const look = storeLook(shop.business_type);
           return (
             <li key={shop.id} className="rise" style={{ ['--d' as string]: Math.min(i, 8) }}>
-              <button type="button" className="store-card" onClick={() => onOpen(shop.id)}>
+              <button type="button" className="store-card spot" onClick={() => onOpen(shop.id)}>
                 <span className="store-head">
                   <span className="store-avatar" style={{ background: look.from }} aria-hidden="true">
                     {shop.name.trim().charAt(0).toUpperCase()}
@@ -635,7 +638,7 @@ function Inventory({
 
       <ul className="item-list goods-grid">
         {visible.map((l, i) => (
-          <li key={l.id} className="card item good-card rise" data-testid="listing" style={{ ['--tint' as string]: lookFor(l.category).tint, ['--d' as string]: Math.min(i, 8) }}>
+          <li key={l.id} className="card item good-card rise spot" data-testid="listing" style={{ ['--tint' as string]: lookFor(l.category).tint, ['--d' as string]: Math.min(i, 8) }}>
             {session && !isOwnShop && (
               <button
                 type="button"
@@ -647,27 +650,25 @@ function Inventory({
                 <HeartIcon size={20} filled={basket.isSaved(l.id)} />
               </button>
             )}
-            <div className="item-main">
-              <p className="good-cat">
-                <span className="cat-dot" aria-hidden="true" />
-                {catLabel(l.category)} · {t(conditionLabels[l.condition])}
-              </p>
-              <h3>{l.name}</h3>
-              <p className="good-price">
-                {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{t(l.unit)}</span>
-              </p>
-              <dl className="facts">
-                <div>
-                  <dt>{t('Available')}</dt>
-                  <dd data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : t('Out of stock')}</dd>
-                </div>
-                <div>
-                  <dt>{t('Pickup window')}</dt>
-                  <dd>{l.pickup_window}</dd>
-                </div>
-              </dl>
-              {l.notes && <p className="item-notes">{l.notes}</p>}
+            <div className="good-top">
+              <ItemPhoto listing={l} />
+              <div className="item-main">
+                <p className="good-cat">
+                  <span className="cat-dot" aria-hidden="true" />
+                  {catLabel(l.category)} · {t(conditionLabels[l.condition])}
+                </p>
+                <h3>{l.name}</h3>
+                <p className="good-price">
+                  {formatRupees(l.price_per_unit)} <span className="muted">{t('per')}{' '}{t(l.unit)}</span>
+                </p>
+                {/* The pickup window is shown when ordering (in the review), not on the card. */}
+                <p className="good-stock">
+                  <span className="muted">{t('Available')}:</span>{' '}
+                  <strong data-testid="available">{l.quantity_available > 0 ? plural(l.quantity_available, l.unit) : t('Out of stock')}</strong>
+                </p>
+              </div>
             </div>
+            {l.notes && <p className="item-notes">{l.notes}</p>}
             <div className="item-actions">
               {isOwnShop ? (
                 <span className="muted">{t('Your listing')}</span>

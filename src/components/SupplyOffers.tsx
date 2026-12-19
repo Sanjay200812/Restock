@@ -224,10 +224,16 @@ function SupplyDialog({
   const fit = myListings.filter(
     (l) => l.area_id === request.area_id && l.unit.trim().toLowerCase() === request.unit.trim().toLowerCase() && l.quantity_available > 0,
   );
-  const [listingId, setListingId] = useState(fit[0]?.id ?? '');
+  // Start with the item that best matches what they asked for (same words first, then same category).
+  const words = (x: string) => new Set(x.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2));
+  const asked = words(request.item_name);
+  const score = (l: Listing) =>
+    [...words(l.name)].filter((w) => asked.has(w) || asked.has(w.replace(/e?s$/, '')) || asked.has(w + 's')).length * 10 + (l.category === request.category ? 1 : 0);
+  const best = [...fit].sort((a, b) => score(b) - score(a))[0];
+  const [listingId, setListingId] = useState(best?.id ?? '');
   const listing = fit.find((l) => l.id === listingId);
-  const [qty, setQty] = useState(() => String(Math.min(request.quantity, fit[0]?.quantity_available ?? request.quantity)));
-  const [price, setPrice] = useState(() => (fit[0] ? String(fit[0].price_per_unit) : ''));
+  const [qty, setQty] = useState(() => String(Math.min(request.quantity, best?.quantity_available ?? request.quantity)));
+  const [price, setPrice] = useState(() => (best ? String(best.price_per_unit) : ''));
   const [pickupBy, setPickupBy] = useState('');
   const [note, setNote] = useState('');
   const [submitted, setSubmitted] = useState(false);

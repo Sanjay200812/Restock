@@ -56,6 +56,9 @@ export interface Listing {
   notes: string | null;
   status: 'active' | 'archived';
   created_at: string;
+  /** When the photo was last set; null = no photo yet. */
+  photo_at?: string | null;
+  photo_source?: 'upload' | 'generated' | null;
 }
 
 export interface StockRequest {

@@ -8,6 +8,7 @@ import { useAsync } from '../lib/useAsync';
 import { ErrorNote, Loading, SuccessNote } from '../components/ui';
 import { CartIcon, MinusIcon, PlusIcon, TrashIcon } from '../components/Icons';
 import type { Shop } from '../lib/types';
+import { ItemPhoto } from '../components/ItemPhoto';
 
 type Result = { ok: string[]; failed: { name: string; reason: string }[]; stuck: string[] };
 
@@ -117,6 +118,7 @@ export default function Cart({ shop }: { shop: Shop }) {
                     const tooMany = !gone && qty > l.quantity_available;
                     return (
                       <li key={l.id} className="cart-line" data-testid="cart-line">
+                        <ItemPhoto listing={l} size="sm" />
                         <div className="cart-info">
                           <strong>{l.name}</strong>
                           <span className="muted small">

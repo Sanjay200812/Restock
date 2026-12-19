@@ -795,4 +795,13 @@ export const te: Record<string, string> = {
   "deal": "డీల్",
   "deals": "డీల్స్",
   "Not collected by the collect-by time, so the kept stock was released": "సమయానికి తీసుకోలేదు, అందుకే ఉంచిన స్టాక్ వదిలేశాం",
+  "Making a picture…": "చిత్రం తయారవుతోంది…",
+  "Make a picture": "చిత్రం తయారు చేయండి",
+  "Picture made by AI": "AI తయారు చేసిన చిత్రం",
+  "The photo was not saved: {why}": "ఫోటో సేవ్ కాలేదు: {why}",
+  "Photo (optional)": "ఫోటో (ఐచ్ఛికం)",
+  "That photo is too large. Try a smaller one.": "ఆ ఫోటో చాలా పెద్దది. చిన్నది ప్రయత్నించండి.",
+  "Remove photo": "ఫోటో తీసేయండి",
+  "Choose a new photo to replace it.": "మార్చడానికి కొత్త ఫోటో ఎంచుకోండి.",
+  "No photo? StockLoop makes a picture of the item for you after you post it.": "ఫోటో లేదా? మీరు పెట్టిన తర్వాత StockLoop ఆ వస్తువు చిత్రాన్ని తయారు చేస్తుంది.",
 };

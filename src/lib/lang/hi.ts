@@ -795,4 +795,13 @@ export const hi: Record<string, string> = {
   "deal": "डील",
   "deals": "डील",
   "Not collected by the collect-by time, so the kept stock was released": "समय पर नहीं लिया गया, इसलिए रखा स्टॉक छोड़ दिया गया",
+  "Making a picture…": "तस्वीर बन रही है…",
+  "Make a picture": "तस्वीर बनाएं",
+  "Picture made by AI": "AI से बनी तस्वीर",
+  "The photo was not saved: {why}": "फ़ोटो सेव नहीं हुई: {why}",
+  "Photo (optional)": "फ़ोटो (ज़रूरी नहीं)",
+  "That photo is too large. Try a smaller one.": "यह फ़ोटो बहुत बड़ी है। छोटी फ़ोटो लगाएं।",
+  "Remove photo": "फ़ोटो हटाएं",
+  "Choose a new photo to replace it.": "बदलने के लिए नई फ़ोटो चुनें।",
+  "No photo? StockLoop makes a picture of the item for you after you post it.": "फ़ोटो नहीं है? डालने के बाद StockLoop सामान की तस्वीर बना देगा।",
 };

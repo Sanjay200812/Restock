@@ -7,6 +7,7 @@ import { useSession } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import { ErrorNote, Loading } from '../components/ui';
 import { CartIcon, HeartIcon } from '../components/Icons';
+import { ItemPhoto } from '../components/ItemPhoto';
 
 /** Items the signed-in person saved to look at later. */
 export default function Saved() {
@@ -42,7 +43,8 @@ export default function Saved() {
             return (
               <li key={l.id} className="panel saved-card rise" style={{ ['--d' as string]: Math.min(i, 8) }} data-testid="saved-item">
                 <div className="saved-top">
-                  <div>
+                  <ItemPhoto listing={l} size="sm" />
+                  <div className="saved-text">
                     <strong className="saved-name">{l.name}</strong>
                     <span className="muted small">{l.shops?.name}</span>
                   </div>

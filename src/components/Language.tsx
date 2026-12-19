@@ -82,3 +82,35 @@ export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
     </div>
   );
 }
+
+/**
+ * Small language picker for the top bar before signing in (and on the sign-in
+ * pages). A normal dropdown, so it works the same with touch, mouse and keyboard.
+ */
+export function LanguagePicker() {
+  const { lang, setLang } = useLanguage();
+  const current = LANGS.find((l) => l.code === lang) ?? LANGS[0];
+  const short: Record<Lang, string> = { en: 'EN', te: 'తె', hi: 'हि' };
+  return (
+    <label className="lang-picker">
+      <span className="sr-only">{t('Language')}</span>
+      {/* What shows: globe + the language (short on phones). The real dropdown sits on top, invisible. */}
+      <span className="lang-picker-face" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+        </svg>
+        <span className="lang-picker-long" lang={current.code}>{current.name}</span>
+        <span className="lang-picker-short" lang={current.code}>{short[current.code]}</span>
+        <svg className="lang-picker-caret" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+      </span>
+      <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} data-testid="lang-picker">
+        {LANGS.map((l) => (
+          <option key={l.code} value={l.code} lang={l.code}>
+            {l.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

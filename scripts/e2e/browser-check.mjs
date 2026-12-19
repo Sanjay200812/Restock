@@ -9,6 +9,7 @@
 // Google's part with a local test page) and the Vite dev server, then drives
 // the app with Playwright. Screenshots go to
 // SCREENSHOT_DIR (default: ./test-results/screenshots).
+import { TEST_IMAGE } from '../../api/listing-photo.ts';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
@@ -68,6 +69,9 @@ async function resetDemo(c) {
   await c.query(`delete from public.deals`);
   await c.query(`delete from public.stock_requests where item_name = 'Takeaway boxes' and shop_id = '5a000000-0000-4000-8000-000000000001'`);
   await c.query(`update public.listings set quantity_on_hand = 20, quantity_held = 0 where name = 'Takeaway boxes'`);
+  await c.query(`delete from public.listing_photos`);
+  await c.query(`update public.listings set photo_at = null, photo_source = null`);
+  await c.query(`delete from public.listings where name = 'Paper plates' and status = 'active'`);
 }
 
 function start(cmd, args, env, ready) {
@@ -199,6 +203,50 @@ async function flow(browser, label, contextOptions, app) {
 
   await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
   expect(await page.getByRole('banner').getByText('StockLoop').isVisible(), 'home shows the StockLoop name and logo in the top bar');
+
+  // Language can be changed before signing in: in the top bar and on the sign-in page.
+  expect(await page.getByRole('banner').getByTestId('lang-picker').isVisible(), 'signed out, the top bar has a language picker');
+  await page.goto(new URL('/signin', app).href);
+  const authPicker = page.getByRole('banner').getByTestId('lang-picker');
+  await authPicker.waitFor();
+  await authPicker.selectOption('te');
+  await page.waitForFunction(() => document.documentElement.lang === 'te');
+  expect((await page.getByRole('main').innerText()).match(/[\u0C00-\u0C7F]/) !== null, 'the sign-in page has the language picker and switches to Telugu');
+  await shot('00d-signin-telugu');
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.lang === 'te');
+  expect((await langDialog.count()) === 0 && (await page.getByRole('banner').getByTestId('lang-picker').inputValue()) === 'te', 'the choice stays on this device after reloading, without asking again');
+  await page.getByRole('banner').getByTestId('lang-picker').selectOption('en');
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  await page.goto(app);
+  await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
+
+  // Home page: the pointer field follows the mouse on computers; phones and tablets don't get it.
+  const field = page.getByTestId('cursor-field');
+  if (label === 'desktop') {
+    await page.mouse.move(400, 300);
+    await page.mouse.move(640, 380, { steps: 8 });
+    await page.waitForTimeout(400);
+    const drawn = await field.evaluate((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 16) if (d[i] > 0) n++;
+      return n;
+    });
+    expect(drawn > 20, `moving the mouse draws the pointer field (${drawn} dots)`);
+    await shot('00e-cursor-field');
+    // When the mouse stops, drawing stops too (no work while idle).
+    await page.waitForTimeout(1500);
+    const frames = await page.evaluate(() => new Promise((done) => {
+      let n = 0;
+      const orig = window.requestAnimationFrame;
+      window.requestAnimationFrame = (cb) => { n++; return orig(cb); };
+      setTimeout(() => { window.requestAnimationFrame = orig; done(n); }, 700);
+    }));
+    expect(frames === 0, `the pointer field does no work while the mouse is still (${frames} frames)`);
+  } else {
+    expect(!(await field.isVisible()), 'phones do not get the pointer field');
+  }
   expect((await page.evaluate(() => window.__locationAsks)) === 0, 'the location is not asked for until the visitor presses "Use my current location"');
   await page.getByRole('button', { name: 'Use my current location' }).click();
   expect((await page.evaluate(() => window.__locationAsks)) === 1, 'pressing "Use my current location" asks for the location');
@@ -508,6 +556,11 @@ async function flow(browser, label, contextOptions, app) {
   const items = await page.getByTestId('listing').allInnerTexts();
   expect(items.length === 1 && items[0].includes('Takeaway boxes') && !items.join().includes('Paper cups'), "shop inventory shows only that shop's Narasaraopet stock (no Guntur paper cups)");
   expect(items[0].includes('20 packs') && items[0].includes('₹100 per pack'), 'listing shows 20 packs at ₹100 per pack');
+  expect(!items[0].includes('Mon–Sat, 10am–6pm') && !items[0].includes('Pickup window'), 'the listing card does not show the pickup window (it is in the order review)');
+  const card = page.getByTestId('listing').first();
+  const photoBox = await card.locator('.item-photo').boundingBox();
+  const cardBox = await card.boundingBox();
+  expect(photoBox && cardBox && photoBox.x - cardBox.x < 40 && photoBox.width >= 70, 'each listing card has the item picture on its left side');
   expect(await page.getByRole('heading', { name: /What Palnadu Packaging wants/ }).isVisible(), 'the store page shows what the store wants');
   await shot('2-inventory');
 
@@ -584,7 +637,40 @@ async function flow(browser, label, contextOptions, app) {
     'Relist copies the old listing into a draft, with the quantity left for you to fill in');
   const { rows: [plates] } = await db.query(`select count(*)::int as n from public.listings where name = 'Paper plates' and status = 'active'`);
   expect(plates.n === 0, 'Relist does not list anything by itself');
-  await page.getByRole('button', { name: 'Cancel edit' }).click();
+  // Add a photo and post it: the photo shows on the listing.
+  await page.getByLabel('Quantity', { exact: true }).fill('30');
+  await page.getByLabel('Photo (optional)').setInputFiles({ name: 'plates.png', mimeType: 'image/png', buffer: Buffer.from(TEST_IMAGE, 'base64') });
+  await page.locator('.photo-preview img').waitFor();
+  expect(true, 'choosing a photo shows a preview before saving');
+  await shot('6a-photo-preview');
+  await page.getByRole('button', { name: /^(Save|List)/ }).last().click();
+  const platesRow = page.getByTestId('my-listing').filter({ hasText: 'Paper plates' });
+  await platesRow.locator('.item-photo img').waitFor();
+  expect(await platesRow.locator('.item-photo img').evaluate((img) => img.complete && img.naturalWidth > 0), 'the uploaded photo shows on the listing');
+  const { rows: [platesPhoto] } = await db.query(`select photo_source, (select octet_length(data) from public.listing_photos p where p.listing_id = l.id) as bytes from public.listings l where name = 'Paper plates' and status = 'active'`);
+  expect(platesPhoto?.photo_source === 'upload' && platesPhoto.bytes > 100 && platesPhoto.bytes < 300_000, `the photo is saved small (${platesPhoto?.bytes} bytes)`);
+  expect((await platesRow.getByRole('button', { name: 'Make a picture' }).count()) === 0, 'a listing with a photo does not offer to make one');
+  // A listing without a photo: make one with AI.
+  const boxesRow = page.getByTestId('my-listing').filter({ hasText: 'Takeaway boxes' });
+  await boxesRow.getByRole('button', { name: 'Make a picture' }).click();
+  await boxesRow.locator('.item-photo img').waitFor();
+  await boxesRow.getByText('Picture made by AI').waitFor();
+  expect(true, '"Make a picture" adds an AI picture to a listing without a photo');
+  await shot('6b-my-listings-photos');
+  // Buyers see it on the store page.
+  await signOut(page);
+  await page.goto(app);
+  await chooseArea(page, 'Narasaraopet');
+  await page.getByRole('main').getByRole('button', { name: /Palnadu Packaging/ }).click();
+  await page.getByTestId('listing').filter({ hasText: 'Paper plates' }).locator('.item-photo img').waitFor();
+  expect(await page.getByTestId('listing').filter({ hasText: 'Paper plates' }).locator('.item-photo img').evaluate((img) => img.naturalWidth > 0), 'buyers see the item photo on the store page');
+  const photoOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const wide = photoOverflow > 0 ? await page.evaluate(() => [...document.querySelectorAll('body *')]
+    .filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+    .slice(0, 6).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]}:${Math.round(e.getBoundingClientRect().right)}`).join(' ')) : '';
+  expect(photoOverflow <= 0, `the store page fits the screen with photos (no sideways scroll, ${photoOverflow}px) ${wide}`);
+  await shot('6c-store-with-photos');
+  await signIn(page, PACK);
 
   // Shortage request → "I can supply this" → buyer compares and chooses → one order.
   await db.query(`
@@ -703,6 +789,7 @@ try {
       VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_test_only',
       SUPABASE_SECRET_KEY: 'sb_secret_local_test_only',
       GEMINI_API_KEY: '', // the AI box uses its built-in reader in this check
+      STOCKLOOP_TEST_PICTURES: '1', // "Make a picture" answers with a fixed test picture, not Gemini
     }, /Local:/),
   );
   // PW_CHANNEL=msedge (or chrome) uses an installed browser instead of a Playwright download.

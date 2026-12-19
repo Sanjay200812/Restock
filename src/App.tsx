@@ -9,7 +9,8 @@ import type { Shop } from './lib/types';
 import { Empty, Loading } from './components/ui';
 import { Logo } from './components/Logo';
 import { IntroSplash } from './components/IntroSplash';
-import { LanguageAsk, LanguageSwitch } from './components/Language';
+import { LanguageAsk, LanguagePicker, LanguageSwitch } from './components/Language';
+import { useSpotlight } from './components/CursorField';
 import { useLanguage } from './lib/i18n';
 import { useBasket } from './lib/basket';
 import {
@@ -50,6 +51,7 @@ export default function App() {
     void window.scrollTo(0, 0);
   }, [pathname]);
   const authPage = AUTH_PAGES.includes(pathname);
+  useSpotlight();
   useEffect(() => {
     document.documentElement.classList.toggle('auth-page', authPage);
   }, [authPage]);
@@ -109,6 +111,7 @@ function AuthHeader() {
         <Link to="/" className="brand" aria-label={t('StockLoop home')}>
           <Logo tagline={false} />
         </Link>
+        <LanguagePicker />
       </div>
     </header>
   );
@@ -185,6 +188,7 @@ function Header() {
               </>
             ) : (
               <span className="header-actions">
+                <LanguagePicker />
                 <Link className="btn btn-ghost btn-small" to="/signin">
                   {t('Sign in')}</Link>
                 <Link className="btn btn-primary btn-small wide-only" to="/signup">

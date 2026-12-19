@@ -31,6 +31,8 @@ export interface StoreItem {
   category: string;
   price_per_unit: number;
   unit: string;
+  id: string;
+  photo_at: string | null;
 }
 
 export interface StoreSummary {
@@ -50,7 +52,7 @@ export async function getStoresInArea(areaId: string, signedIn: boolean): Promis
     db().from('shops').select('id, name, area_id, business_type').eq('area_id', areaId).order('name'),
     db()
       .from('listings')
-      .select('shop_id, name, category, price_per_unit, unit')
+      .select('id, shop_id, name, category, price_per_unit, unit, photo_at')
       .eq('area_id', areaId)
       .eq('status', 'active')
       .gt('quantity_available', 0)
