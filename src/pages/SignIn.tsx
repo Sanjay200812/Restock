@@ -35,7 +35,12 @@ export default function SignIn() {
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
+  const [info, setInfo] = useState<string | null>(
+    (location.state as { notice?: string } | null)?.notice ??
+      (new URLSearchParams(location.search).get('add')
+        ? 'Sign in to the other account. Your first account stays signed in; switch any time from the account menu.'
+        : null),
+  );
   // Supabase puts an error in the address bar if a Google sign-in or an email link failed.
   const [error, setError] = useState<string | null>(() => {
     const p = new URLSearchParams(window.location.search);

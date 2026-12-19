@@ -56,14 +56,20 @@ export function forgetAccount(userId: string) {
 }
 
 /**
- * "Add another account": keeps the current account saved, then leaves it on this
- * browser only (its sign-in stays valid) so the sign-in page can open a second one.
+ * "Add another account": keeps the current account saved, then opens the sign-in page
+ * with no account active. Supabase's signOut() would end the saved sign-in on the
+ * server too (even with scope 'local'), so instead this browser just forgets which
+ * account is active and reloads; the saved sign-in stays valid for switching back.
  */
 export async function addAnotherAccount(shopName?: string | null) {
   if (!supabase) return;
   const { data } = await supabase.auth.getSession();
   if (data.session) rememberAccount(data.session, shopName);
-  await supabase.auth.signOut({ scope: 'local' });
+  await supabase.auth.stopAutoRefresh();
+  for (const key of Object.keys(localStorage)) {
+    if (/^sb-.+-auth-token(-code-verifier)?$/.test(key)) localStorage.removeItem(key);
+  }
+  window.location.assign('/signin?add=1');
 }
 
 /** Opens a saved account. Returns false if its sign-in has expired (it is then forgotten). */
@@ -93,8 +99,8 @@ export async function signOutAndSwitch(): Promise<boolean> {
   if (!supabase) return false;
   const { data } = await supabase.auth.getSession();
   if (data.session) forgetAccount(data.session.user.id);
-  // Ends this account's sign-in only; the other accounts are other logins and stay signed in.
-  await supabase.auth.signOut();
+  // Ends this account's sign-in on this browser only; the other accounts stay signed in.
+  await supabase.auth.signOut({ scope: 'local' });
   for (const next of savedAccounts()) {
     if (await switchToAccount(next.userId)) return true;
   }

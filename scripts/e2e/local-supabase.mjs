@@ -70,11 +70,17 @@ function userJson(row) {
   };
 }
 
-function session(row) {
+// Like Supabase, each sign-in is a session; signing out ends it, and then its tokens stop working.
+const endedSessions = new Set();
+const userSessions = new Map();
+
+function session(row, sid = randomUUID()) {
   const exp = Math.floor(Date.now() / 1000) + 3600;
+  if (!userSessions.has(row.id)) userSessions.set(row.id, new Set());
+  userSessions.get(row.id).add(sid);
   return {
-    access_token: sign({ sub: row.id, role: 'authenticated', aud: 'authenticated', email: row.email ?? '', phone: row.phone ?? '', exp }),
-    token_type: 'bearer', expires_in: 3600, expires_at: exp, refresh_token: `${row.id}.${randomUUID()}`,
+    access_token: sign({ sub: row.id, session_id: sid, role: 'authenticated', aud: 'authenticated', email: row.email ?? '', phone: row.phone ?? '', exp }),
+    token_type: 'bearer', expires_in: 3600, expires_at: exp, refresh_token: `${row.id}.${sid}`,
     user: userJson(row),
   };
 }
@@ -230,8 +236,10 @@ async function handleAuth(req, res, url) {
       if (!entry || proof !== entry.challenge) return send(res, 400, badLogin);
       ({ rows: [row] } = await pool.query('select id, email, phone from auth.users where id = $1', [entry.userId]));
     } else if (grant === 'refresh_token') {
-      const id = String(body.refresh_token ?? '').split('.')[0];
+      const [id, sid] = String(body.refresh_token ?? '').split('.');
+      if (!sid || endedSessions.has(sid)) return send(res, 400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found' });
       ({ rows: [row] } = await pool.query('select id, email, phone from auth.users where id::text = $1', [id]));
+      if (row) return send(res, 200, session(row, sid));
     }
     if (!row) return send(res, 400, badLogin);
     return send(res, 200, session(row));
@@ -239,6 +247,7 @@ async function handleAuth(req, res, url) {
   if (url.pathname === '/auth/v1/user') {
     const claims = verify((req.headers.authorization ?? '').replace(/^Bearer /i, ''));
     if (!claims?.sub) return send(res, 401, { msg: 'invalid JWT' });
+    if (endedSessions.has(claims.session_id)) return send(res, 403, { code: 'session_not_found', msg: 'Session from session_id claim in JWT does not exist' });
     if (req.method === 'PUT') {
       if (body.password !== undefined) {
         if (String(body.password).length < 6) return send(res, 422, { code: 'weak_password', msg: 'Password should be at least 6 characters.' });
@@ -260,7 +269,16 @@ async function handleAuth(req, res, url) {
     const { rows: [row] } = await pool.query('select id, email, phone from auth.users where id = $1', [claims.sub]);
     return row ? send(res, 200, userJson(row)) : send(res, 404, { msg: 'User not found' });
   }
-  if (url.pathname === '/auth/v1/logout') return send(res, 204);
+  if (url.pathname === '/auth/v1/logout') {
+    const claims = verify((req.headers.authorization ?? '').replace(/^Bearer /i, ''));
+    if (claims?.sub) {
+      const scope = url.searchParams.get('scope') || 'global';
+      for (const sid of userSessions.get(claims.sub) ?? []) {
+        if (scope === 'global' || (scope === 'local' && sid === claims.session_id) || (scope === 'others' && sid !== claims.session_id)) endedSessions.add(sid);
+      }
+    }
+    return send(res, 204);
+  }
   return send(res, 404, { msg: 'Not supported by the local stand-in' });
 }
 

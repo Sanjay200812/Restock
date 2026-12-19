@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { addAnotherAccount, forgetAccount, savedAccounts, switchToAccount } from '../lib/accounts';
 import { useSession } from '../lib/session';
 import { useToast } from './Toast';
@@ -12,7 +11,6 @@ const initial = (name: string | null) => (name || '?').trim().charAt(0).toUpperC
  */
 export function AccountSwitcher({ onDone, itemRole }: { onDone?: () => void; itemRole?: 'menuitem' }) {
   const { session, shop } = useSession();
-  const navigate = useNavigate();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const others = savedAccounts().filter((a) => a.userId !== session?.user.id);
@@ -65,9 +63,8 @@ export function AccountSwitcher({ onDone, itemRole }: { onDone?: () => void; ite
         className="acct-switch-add"
         disabled={busy !== null}
         onClick={async () => {
-          await addAnotherAccount(shop?.name);
           onDone?.();
-          navigate('/signin', { state: { notice: 'Sign in to the other account. Your first account stays signed in; switch any time from the account menu.' } });
+          await addAnotherAccount(shop?.name); // reloads into the sign-in page
         }}
       >
         <span className="avatar avatar-small avatar-add" aria-hidden="true">+</span> Add another account
