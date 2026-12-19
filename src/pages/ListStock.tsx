@@ -1,7 +1,7 @@
 import { t } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ItemPhoto } from '../components/ItemPhoto';
-import { makeListingPhoto, photoUrl, removeListingPhoto, saveListingPhoto, shrinkPhoto } from '../lib/photos';
+import { photoUrl, removeListingPhoto, saveListingPhoto, shrinkPhoto } from '../lib/photos';
 import { archiveListing, createListing, getAreas, getCategories, getMyListings, getMyPastListings, updateListing, type ListingInput } from '../lib/api';
 import { conditionLabels, formatRupees, friendlyError, itemQty, plural, priceError, quantityError, unitError } from '../lib/format';
 import { UnitField } from '../components/UnitField';
@@ -19,27 +19,6 @@ export default function ListStock({ shop }: { shop: Shop }) {
   const [draft, setDraft] = useState<Listing | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
-  // Listings whose AI picture is being made right now, and ones where it failed.
-  const [making, setMaking] = useState<Set<string>>(new Set());
-  const [makeFailed, setMakeFailed] = useState<Record<string, string>>({});
-
-  async function makePicture(id: string) {
-    setMaking((m) => new Set(m).add(id));
-    setMakeFailed(({ [id]: _old, ...rest }) => rest);
-    try {
-      await makeListingPhoto(id);
-    } catch (e) {
-      setMakeFailed((f) => ({ ...f, [id]: friendlyError(e) }));
-    } finally {
-      setMaking((m) => {
-        const next = new Set(m);
-        next.delete(id);
-        return next;
-      });
-      await listings.reload();
-    }
-  }
-
   async function remove(l: Listing) {
     if (!window.confirm(t('Remove “{item}” from StockLoop? Buyers will no longer see it.', { item: l.name }))) return;
     setRowError(null);
@@ -73,13 +52,11 @@ export default function ListStock({ shop }: { shop: Shop }) {
           setEditing(null);
           setDraft(null);
         }}
-        onSaved={async (msg, saved) => {
+        onSaved={async (msg) => {
           setEditing(null);
           setDraft(null);
           setMessage(msg);
           await listings.reload();
-          // No photo given for a new item: make one with AI now that it is posted.
-          if (saved?.created && !saved.hasPhoto) void makePicture(saved.id);
         }}
       />
 
@@ -98,14 +75,7 @@ export default function ListStock({ shop }: { shop: Shop }) {
             <li key={l.id} className="card item my-listing" data-testid="my-listing">
               <div className="my-listing-photo">
                 <ItemPhoto listing={l} />
-                {making.has(l.id) ? (
-                  <span className="small muted photo-status" role="status">{t('Making a picture…')}</span>
-                ) : !l.photo_at ? (
-                  <button type="button" className="link-btn small" onClick={() => void makePicture(l.id)}>{t('Make a picture')}</button>
-                ) : l.photo_source === 'generated' ? (
-                  <span className="small muted">{t('Picture made by AI')}</span>
-                ) : null}
-                {makeFailed[l.id] && <span className="small warn">{makeFailed[l.id]}</span>}
+                {!l.photo_at && <span className="small muted">{t('No photo yet. Edit to add one.')}</span>}
               </div>
               <div className="item-main">
                 <h3>{l.name}</h3>
@@ -363,7 +333,7 @@ function ListingForm({
               </button>
             )}
             <small className="muted">
-              {editing ? t('Choose a new photo to replace it.') : t('No photo? StockLoop makes a picture of the item for you after you post it.')}
+              {editing ? t('Choose a new photo to replace it.') : t('No photo? The item is shown with a picture icon.')}
             </small>
             {photoError && <small className="warn">{photoError}</small>}
           </div>

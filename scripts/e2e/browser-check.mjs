@@ -9,13 +9,14 @@
 // Google's part with a local test page) and the Vite dev server, then drives
 // the app with Playwright. Screenshots go to
 // SCREENSHOT_DIR (default: ./test-results/screenshots).
-import { TEST_IMAGE } from '../../api/listing-photo.ts';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { createRequire } from 'node:module';
+// A small plain picture (a round shape on a light background) for the photo upload check.
+const TEST_IMAGE = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAj0lEQVR4nO3YyxGAMAgE0BRmiRZmMTlZgR2E5WNcnJ3hCrwbnzHvSRXjc4FAAgkkUDTzOo917AOZlAzLB3JRYiwHKKxxmVBQUoObIFCJBjTZoEINYuoGKteYplaglzRrk0ACCSSQQJ1BdLOMEUS3DzGC6HbqQhPSqO1dljThLZrf9i5WrOyP/kMCCSRQU9ADSEFOkiDpyKkAAAAASUVORK5CYII=';
 
 // Playwright is not a project dependency; use one installed on this machine
 // (npm i -g playwright && npx playwright install chromium) or via NODE_PATH.
@@ -221,32 +222,43 @@ async function flow(browser, label, contextOptions, app) {
   await page.goto(app);
   await page.getByRole('heading', { name: /Find Stock/ }).waitFor();
 
-  // Home page: the pointer field follows the mouse on computers; phones and tablets don't get it.
-  const field = page.getByTestId('cursor-field');
+  // Home page top: StockLoop, two lines and the 3D globe, which lives only in that section.
+  const hero = page.getByTestId('hero');
+  const globe = page.getByTestId('loop-globe');
+  expect((await hero.innerText()).includes('StockLoop') && await globe.isVisible(), 'the home page opens with StockLoop, two lines about it and the 3D globe');
+  const inked = () => globe.evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 16) if (d[i] > 0) n++;
+    return n;
+  });
+  expect((await inked()) > 200, 'the 3D globe is drawn');
+  const heroBox = await hero.boundingBox();
+  const globeBox = await globe.boundingBox();
+  expect(globeBox.y >= heroBox.y - 1 && globeBox.y + globeBox.height <= heroBox.y + heroBox.height + 1, 'the animation stays inside the top section (not over the rest of the page or the footer)');
   if (label === 'desktop') {
-    await page.mouse.move(400, 300);
-    await page.mouse.move(640, 380, { steps: 8 });
-    await page.waitForTimeout(400);
-    const drawn = await field.evaluate((c) => {
-      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      let n = 0;
-      for (let i = 3; i < d.length; i += 16) if (d[i] > 0) n++;
-      return n;
-    });
-    expect(drawn > 20, `moving the mouse draws the pointer field (${drawn} dots)`);
-    await shot('00e-cursor-field');
-    // When the mouse stops, drawing stops too (no work while idle).
-    await page.waitForTimeout(1500);
-    const frames = await page.evaluate(() => new Promise((done) => {
-      let n = 0;
-      const orig = window.requestAnimationFrame;
-      window.requestAnimationFrame = (cb) => { n++; return orig(cb); };
-      setTimeout(() => { window.requestAnimationFrame = orig; done(n); }, 700);
-    }));
-    expect(frames === 0, `the pointer field does no work while the mouse is still (${frames} frames)`);
-  } else {
-    expect(!(await field.isVisible()), 'phones do not get the pointer field');
+    await page.mouse.move(heroBox.x + heroBox.width * 0.8, heroBox.y + heroBox.height * 0.3, { steps: 6 });
+    await page.waitForTimeout(300);
   }
+  await shot('00e-hero');
+  const countFrames = () => page.evaluate(() => new Promise((done) => {
+    let n = 0;
+    const orig = window.requestAnimationFrame;
+    window.requestAnimationFrame = (cb) => { n++; return orig(cb); };
+    setTimeout(() => { window.requestAnimationFrame = orig; done(n); }, 700);
+  }));
+  // Scrolled past the top section, it stops drawing.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width, height: 420 }); // short window, so the top section can leave the screen
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(500);
+  const heroGone = await hero.evaluate((el) => el.getBoundingClientRect().bottom <= 0);
+  const framesBelow = await countFrames();
+  await page.setViewportSize(size);
+  expect(heroGone, 'the top section scrolls away to the content below');
+  expect(framesBelow === 0, `scrolled down past the top section, the animation stops (${framesBelow} frames)`);
+  expect((await page.locator('.cursor-field').count()) === 0, 'no animation layer covers the footer');
+  await page.evaluate(() => window.scrollTo(0, 0));
   expect((await page.evaluate(() => window.__locationAsks)) === 0, 'the location is not asked for until the visitor presses "Use my current location"');
   await page.getByRole('button', { name: 'Use my current location' }).click();
   expect((await page.evaluate(() => window.__locationAsks)) === 1, 'pressing "Use my current location" asks for the location');
@@ -555,6 +567,7 @@ async function flow(browser, label, contextOptions, app) {
   await page.getByTestId('listing').first().waitFor();
   const items = await page.getByTestId('listing').allInnerTexts();
   expect(items.length === 1 && items[0].includes('Takeaway boxes') && !items.join().includes('Paper cups'), "shop inventory shows only that shop's Narasaraopet stock (no Guntur paper cups)");
+  expect((await page.getByTestId('hero').count()) === 0 && (await page.getByTestId('loop-globe').count()) === 0, 'a store page has no top section and no animation');
   expect(items[0].includes('20 packs') && items[0].includes('₹100 per pack'), 'listing shows 20 packs at ₹100 per pack');
   expect(!items[0].includes('Mon–Sat, 10am–6pm') && !items[0].includes('Pickup window'), 'the listing card does not show the pickup window (it is in the order review)');
   const card = page.getByTestId('listing').first();
@@ -649,13 +662,11 @@ async function flow(browser, label, contextOptions, app) {
   expect(await platesRow.locator('.item-photo img').evaluate((img) => img.complete && img.naturalWidth > 0), 'the uploaded photo shows on the listing');
   const { rows: [platesPhoto] } = await db.query(`select photo_source, (select octet_length(data) from public.listing_photos p where p.listing_id = l.id) as bytes from public.listings l where name = 'Paper plates' and status = 'active'`);
   expect(platesPhoto?.photo_source === 'upload' && platesPhoto.bytes > 100 && platesPhoto.bytes < 300_000, `the photo is saved small (${platesPhoto?.bytes} bytes)`);
-  expect((await platesRow.getByRole('button', { name: 'Make a picture' }).count()) === 0, 'a listing with a photo does not offer to make one');
-  // A listing without a photo: make one with AI.
+  // A listing without a photo shows an emoji for the item (no AI picture is made).
   const boxesRow = page.getByTestId('my-listing').filter({ hasText: 'Takeaway boxes' });
-  await boxesRow.getByRole('button', { name: 'Make a picture' }).click();
-  await boxesRow.locator('.item-photo img').waitFor();
-  await boxesRow.getByText('Picture made by AI').waitFor();
-  expect(true, '"Make a picture" adds an AI picture to a listing without a photo');
+  expect((await boxesRow.locator('.item-photo img').count()) === 0 && (await boxesRow.locator('.item-photo-icon').innerText()) === '🥡', 'without a photo, the item shows an emoji that fits it (takeaway boxes: 🥡)');
+  const { rows: [noAi] } = await db.query(`select count(*)::int as n from public.listings where photo_source = 'generated'`);
+  expect(noAi.n === 0, 'no picture is generated for listings without a photo');
   await shot('6b-my-listings-photos');
   // Buyers see it on the store page.
   await signOut(page);
@@ -789,7 +800,6 @@ try {
       VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_test_only',
       SUPABASE_SECRET_KEY: 'sb_secret_local_test_only',
       GEMINI_API_KEY: '', // the AI box uses its built-in reader in this check
-      STOCKLOOP_TEST_PICTURES: '1', // "Make a picture" answers with a fixed test picture, not Gemini
     }, /Local:/),
   );
   // PW_CHANNEL=msedge (or chrome) uses an installed browser instead of a Playwright download.

@@ -25,7 +25,7 @@ import { ArrowRightIcon, CartIcon, ChevronDownIcon, ChevronLeftIcon, CrosshairIc
 import { useBasket } from '../lib/basket';
 import { StockAssistant } from '../components/StockAssistant';
 import { ItemPhoto } from '../components/ItemPhoto';
-import { CursorField } from '../components/CursorField';
+import { LoopGlobe } from '../components/LoopGlobe';
 
 type Here = { lat: number; lng: number };
 type Locating =
@@ -104,11 +104,7 @@ export default function FindStock() {
 
   return (
     <section className="home" aria-labelledby="find-title">
-      <CursorField />
       <div className="home-top">
-        <h1 id="find-title" className={areaId ? 'sr-only' : 'home-title'}>
-          {area ? t('Find Stock in {area}', { area: area.name }) : t('Find Stock from shops near you')}
-        </h1>
         <div className="location-bar">
           <button type="button" className="location-btn" onClick={() => setPicking(true)} aria-haspopup="dialog">
             <PinIcon className="location-pin" />
@@ -124,6 +120,16 @@ export default function FindStock() {
         </div>
       </div>
       <ErrorNote>{areas.error}</ErrorNote>
+
+      {shopId ? (
+        <h1 id="find-title" className="sr-only">{area ? t('Find Stock in {area}', { area: area.name }) : t('Find Stock from shops near you')}</h1>
+      ) : (
+        <Hero
+          title={area ? t('Find Stock in {area}', { area: area.name }) : t('Find Stock from shops near you')}
+          cue={areaId ? t('See stores') : null}
+        />
+      )}
+      <div id="below-hero" />
 
       {!areaId && !areas.loading && (
         <Welcome
@@ -212,8 +218,6 @@ export default function FindStock() {
 function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: string | null; onLocate: () => void; onChoose: () => void }) {
   return (
     <div className="welcome rise">
-      <p className="welcome-lead">
-        {t('Kirana stores, bakeries, cafes and suppliers near you list the stock they have spare. Order it, pick it up the same day and pay the seller at pickup.')}</p>
       <div className="welcome-actions">
         <button type="button" className="btn btn-primary btn-lg" onClick={onLocate} disabled={busy}>
           <CrosshairIcon size={18} />
@@ -241,6 +245,32 @@ function Welcome({ busy, failed, onLocate, onChoose }: { busy: boolean; failed: 
           <span>{t('The seller holds it for you. Pay at pickup.')}</span>
         </li>
       </ol>
+    </div>
+  );
+}
+
+/** The top of the home page: StockLoop, two lines about it, and the 3D picture. */
+function Hero({ title, cue }: { title: string; cue: string | null }) {
+  return (
+    <div className="hero" data-testid="hero">
+      <LoopGlobe />
+      <div className="hero-text">
+        <p className="hero-brand">StockLoop</p>
+        <h1 id="find-title" className="hero-title">{title}</h1>
+        <p className="hero-lead">
+          {t('Kirana stores, bakeries, cafes and suppliers near you list the stock they have spare. Order it, pick it up the same day and pay the seller at pickup.')}
+        </p>
+        {cue && (
+          <button
+            type="button"
+            className="btn btn-primary hero-cue"
+            onClick={() => document.getElementById('below-hero')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}
+          >
+            {cue}
+            <ChevronDownIcon size={18} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

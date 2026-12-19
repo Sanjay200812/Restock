@@ -52,19 +52,3 @@ export async function removeListingPhoto(listingId: string) {
   const { error } = await db().rpc('remove_listing_photo', { p_listing_id: listingId });
   if (error) throw new Error(error.message);
 }
-
-/** Ask the server for an AI picture of the item, then make it small and save it. */
-export async function makeListingPhoto(listingId: string): Promise<void> {
-  const { data } = await db().auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error('Please sign in again.');
-  const res = await fetch('/api/listing-photo', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ listingId }),
-  });
-  const body = (await res.json().catch(() => ({}))) as { mime?: string; data?: string; error?: string };
-  if (!res.ok || !body.data || !/^image\//.test(body.mime ?? '')) throw new Error(body.error || 'Could not make a picture right now.');
-  const small = await shrinkPhoto(`data:${body.mime};base64,${body.data}`);
-  await saveListingPhoto(listingId, small, 'generated');
-}

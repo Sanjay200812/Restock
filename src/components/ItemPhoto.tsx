@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { lookFor } from '../lib/look';
 import { photoUrl } from '../lib/photos';
+import { itemEmoji } from '../lib/itemEmoji';
 
 /**
- * The item's photo, or (if it has none, or it fails to load) the category's
- * icon on its colour. Always the same square size, so cards never jump.
+ * The seller's photo of the item, or (if there is none, or it fails to load) an
+ * emoji for the item from its name, falling back to the category's icon. Always the same square size, so cards never jump.
  */
 export function ItemPhoto({
   listing,
@@ -23,7 +24,7 @@ export function ItemPhoto({
       {src && !failed ? (
         <img src={src} alt={listing.name} loading="lazy" decoding="async" width={320} height={320} onError={() => setFailed(true)} />
       ) : (
-        <span className="item-photo-icon" aria-hidden="true">{look.icon}</span>
+        <span className="item-photo-icon" aria-hidden="true">{itemEmoji(listing.name, look.icon)}</span>
       )}
     </div>
   );
