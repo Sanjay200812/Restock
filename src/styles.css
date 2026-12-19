@@ -915,3 +915,48 @@ html.auth-page body {
     }
   }
 }
+
+/* ---------------------------------------------------------- voice search in Ask AI */
+.ask-row { display: flex; gap: 0.5rem; align-items: stretch; }
+.ask-row input { flex: 1; min-width: 0; }
+.voice-btn {
+  flex: none; min-height: 52px; min-width: 52px; padding: 0 1rem; border-radius: 14px; gap: 0.45rem; font-weight: 700;
+  background: #e7f4ec; color: var(--brand-dark); border: 2px solid var(--brand);
+}
+.voice-btn:hover { background: #d9efe2; }
+.voice-btn.on { background: var(--brand); color: #fff; }
+.voice-langs { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; }
+.voice-langs button {
+  min-height: 40px; padding: 0 0.85rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer;
+}
+.voice-langs button.on { background: var(--brand-dark); border-color: var(--brand-dark); color: #fff; font-weight: 700; }
+.voice-langs button:disabled { opacity: 0.6; cursor: default; }
+.voice-panel { margin-top: 0.8rem; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: #f7fbf8; display: grid; gap: 0.6rem; }
+.voice-panel p { margin: 0; }
+.voice-panel .stack-actions .btn, .voice-panel > .btn { min-height: 48px; }
+.voice-listening { border-color: var(--brand); background: #eef8f2; }
+.voice-status { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; }
+.voice-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 20px; }
+.voice-bars i { width: 4px; border-radius: 2px; background: var(--brand); animation: voice-bar 0.9s ease-in-out infinite; }
+.voice-bars i:nth-child(2) { animation-delay: 0.15s; }
+.voice-bars i:nth-child(3) { animation-delay: 0.3s; }
+.voice-bars i:nth-child(4) { animation-delay: 0.45s; }
+@keyframes voice-bar { 0%, 100% { height: 5px; } 50% { height: 20px; } }
+.voice-live { font-size: 1.15rem; min-height: 1.6em; overflow-wrap: anywhere; }
+.voice-countdown { height: 6px; border-radius: 3px; background: #dbeee2; overflow: hidden; }
+.voice-countdown i { display: block; height: 100%; background: var(--brand); transform-origin: left; animation: voice-count linear forwards; }
+@keyframes voice-count { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.voice-problem { background: #fff8ec; border-color: #f0d9b0; }
+.quick-items button { min-height: 44px; font-size: 1rem; }
+.chat-you {
+  justify-self: end; max-width: 90%; margin: 0; padding: 0.55rem 0.85rem; border-radius: 16px 16px 4px 16px;
+  background: var(--brand); color: #fff; display: inline-flex; gap: 0.4rem; align-items: center; overflow-wrap: anywhere;
+}
+.area-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; }
+.area-choices .btn { min-height: 52px; font-size: 1.05rem; }
+@media (max-width: 520px) {
+  .ask-row { flex-wrap: wrap; }
+  .ask-row input { flex-basis: 100%; }
+  .voice-btn { flex: 1 1 100%; justify-content: center; min-height: 56px; font-size: 1.05rem; }
+}
+@media (prefers-reduced-motion: reduce) { .voice-bars i { animation: none; height: 12px; } .voice-countdown i { animation: none; transform: scaleX(1); } }
